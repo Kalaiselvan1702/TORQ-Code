@@ -10,7 +10,7 @@ services:
     container_name: torq-code-ui
     profiles: ["dev", "ui"]
     ports:
-      - "8000:8000"
+      - "${TORQ_PORT:-8080}:8000"
     environment:
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - ALLOW_CLOUD_INFERENCE=false
