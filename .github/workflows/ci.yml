@@ -1,0 +1,58 @@
+name: TORQ CODE CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    name: Unit & Integration Tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Build Sandbox Docker Image
+        run: |
+          docker build -t torq-sandbox:latest -f docker/sandbox.Dockerfile .
+
+      - name: Run Unit & E2E Integration Tests
+        run: |
+          pytest tests/ -v
+
+  docker-build:
+    name: Build & Verify Docker Images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Application Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          tags: torq-code:latest
+
+      - name: Verify Container CLI Healthcheck
+        run: |
+          docker run --rm torq-code:latest doctor

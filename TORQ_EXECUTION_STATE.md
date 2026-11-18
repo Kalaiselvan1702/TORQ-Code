@@ -1,8 +1,8 @@
 # TORQ CODE — Execution State
 
-**Last Updated:** 2026-11-18T23:12:00 IST
-**Active Phase:** Phase 5 (Docker Sandbox & Containerization) — Complete & Verified
-**Overall Status:** Green (Local MVP + Web UI + Docker Sandbox infrastructure verified, 116/116 automated tests passing)
+**Last Updated:** 2026-11-18T23:55:00 IST
+**Active Phase:** Phase 6 & Post-Docker Validation — Complete & Verified
+**Overall Status:** Green (Local MVP + Web UI + Hardened Docker Sandbox + E2E Docker Tests verified, 122/122 automated tests passing)
 
 ---
 
@@ -27,7 +27,8 @@
   - Windows 11
   - Python 3.13.12 (editable package `torq-code` installed)
   - Ollama running locally at `http://localhost:11434` with 7 models (including `qwen2.5-coder:7b`)
-  - Docker Desktop 29.8.2 installed
+  - Docker Desktop 29.8.2 running and connected via Linux Engine (WSL2)
+  - Docker Images Built: `torq-sandbox:latest`, `torq-code:latest`
 
 ---
 
@@ -55,40 +56,33 @@
 | CLI (`torq_code.cli`) | Done | Live commands | `doctor`, `providers`, `config`, `run`, `chat`, `init`, `ui` |
 | Web Dashboard (`torq_code.ui`) | Done | `test_ui.py` | FastAPI + Tailwind CSS dark-mode dashboard |
 | Execution Contracts (`torq_code.execution.contracts`) | Done | `test_sandbox.py` | `SandboxJobRequest` & `SandboxResult` typed models |
-| Docker Sandbox Manager (`torq_code.execution.sandbox`) | Done | `test_sandbox.py` | Ephemeral snapshots, diffs, network denial, resource limits |
-| Sandboxed Validation Tools (`torq_code.tools.testing`) | Done | `test_sandbox.py` | `run_pytest`, `run_python_compile` |
-| Dockerization Assets | Done | Code review | Multi-stage `Dockerfile`, `docker/sandbox.Dockerfile`, `compose.yaml` |
+| Docker Sandbox Manager (`torq_code.execution.sandbox`) | Done | `test_sandbox.py`, `test_sandbox_e2e.py` | Ephemeral snapshots, diffs, network denial, resource limits |
+| Sandboxed Validation Tools (`torq_code.tools.testing`) | Done | `test_sandbox_e2e.py` | `run_pytest`, `run_python_compile` |
+| Dockerization Assets | Done | `docker build` | Multi-stage `Dockerfile`, `docker/sandbox.Dockerfile`, `compose.yaml` |
+| CI/CD Pipeline | Done | `.github/workflows/ci.yml` | Multi-python matrix + docker build & e2e verification |
+| Architectural Decision Records | Done | `docs/ADR/` | ADR-001 (Cascade), ADR-002 (Sandbox), ADR-003 (Cloud) |
 
 ---
 
 ## 4. Test Evidence
 
-- **Automated Test Run:** `python -m pytest tests/unit -v`
-- **Result:** **116 passed**, 0 failed, 0 skipped in 1.48s
-- **Live End-to-End Run:**
+- **Full Automated Test Suite:** `python -m pytest tests/ -v`
+- **Result:** **122 passed**, 0 failed, 0 skipped in 10.00s
+  - 116 Unit Tests: All modules (agent, config, errors, gateway, providers, tools, workspace, UI)
+  - 6 End-to-End Docker Sandbox Integration Tests:
+    - `test_sandbox_run_pytest_e2e_pass`: Passed (real container test run)
+    - `test_sandbox_run_pytest_e2e_fail`: Passed (clean error reporting without host crash)
+    - `test_sandbox_python_compile_e2e`: Passed (compilation check)
+    - `test_sandbox_network_denial_e2e`: Passed (socket connection blocked via `--network none`)
+    - `test_sandbox_timeout_enforcement_e2e`: Passed (infinite loop script terminated in container)
+    - `test_sandbox_host_immutability_and_diff`: Passed (container writes captured in diff; host files unmodified)
+- **Container Application Image Execution:**
+  - `docker run --rm torq-code:latest doctor` (Exit code 0)
+- **Live CLI End-to-End Run:**
   - Command: `torq run --offline --workspace E:\Aiver\TORQ\test_workspace "List the files and describe what you see"`
   - Exit code: 0, verified dynamic tool invocation and file change tracking.
 - **User Manual Testing:** Passed and signed off (all commands verified in PowerShell).
 - **Web Dashboard:** Tested and verified with `TestClient` (6 API tests passing).
-
----
-
-## 4. Test Evidence
-
-- **Automated Test Run:** `python -m pytest tests/unit -v`
-- **Result:** **103 passed**, 0 failed, 0 skipped in 1.14s
-- **Live End-to-End Run:**
-  - Command: `torq run --offline --workspace E:\Aiver\TORQ\test_workspace "List the files and describe what you see"`
-  - Exit code: 0
-  - Model: `qwen2.5-coder:7b` (local Ollama)
-  - Result: Correctly dynamically selected `list_files`, received observation (`app.py`, `README.md`), produced final report.
-  - State persisted to: `runs\b1602fa6\state.json`
-- **CLI Commands Verified:**
-  - `torq --help` (Exit code 0)
-  - `torq doctor` (Exit code 0, detected Ollama running with 7 models)
-  - `torq providers` (Exit code 0, masked secrets, clean display)
-  - `torq config` (Exit code 0)
-  - `torq run --help` (Exit code 0)
 
 ---
 
@@ -98,29 +92,4 @@
 - `DEF-003` (Closed): Windows console charmap encoding crash on `\u2713` in `torq doctor`. Fixed with UTF-8 reconfigure and ASCII-safe status tokens.
 - `DEF-004` (Closed): `parse_action_from_response` raised `AttributeError` on empty arguments dict in `ToolCallRequest`. Fixed with safe type-aware attribute extraction.
 - `DEF-005` (Closed): `ModelGateway` initial failover did not log switch event when `_sticky_provider` was initially None. Fixed by tracking transition from `providers[0]`.
-
----
-
-## 6. Exit Gate Assessment (Local MVP)
-- [x] TORQ CODE runs locally on Windows 11.
-- [x] `torq doctor` and initial setup work.
-- [x] Gemini API adapter implemented with `gemini-3.8-flash` and `MEDIUM` thinking level.
-- [x] Groq adapter implemented with `openai/gpt-oss-120b` (free-tier).
-- [x] Ollama works as a verified offline fallback.
-- [x] ModelGateway routes Gemini → Groq → Ollama as configured.
-- [x] Quota/rate-limit/provider failures classified correctly.
-- [x] No paid billing/overage route can be triggered.
-- [x] Provider switching preserves task state and actual tool observations.
-- [x] Model dynamically chooses registered tools; tool order is not hardcoded.
-- [x] Structured actions validated before dispatch.
-- [x] Workspace boundaries and secret filtering enforced.
-- [x] File changes have preview/approval behavior.
-- [x] Generated code execution stays disabled until Docker sandbox validation.
-- [x] CLI is polished, understandable, and Windows-compatible.
-- [x] Automated unit/integration/failover/security checks pass (103/103).
-
----
-
-## 7. Next Actions (Phase 4: Manual Acceptance Checklist)
-- Present the Phase 4 manual acceptance checklist to the user for explicit manual verification and sign-off.
-- Await user sign-off before proceeding to Phase 5 (Docker Sandbox & Containerization).
+- `DEF-006` (Closed): `apply_patch` failed exact match when target file lacked a trailing newline. Fixed with CRLF/LF normalization and trailing newline tolerance.
