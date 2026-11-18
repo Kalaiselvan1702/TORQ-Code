@@ -21,7 +21,8 @@
 ---
 
 ## 2. Git & Repository Status
-- **Branch:** master
+- **Remote:** `https://github.com/Kalaiselvan1702/TORQ-Code.git` (origin/main)
+- **Branch:** `main` (clean working tree, pushed up to date)
 - **Environment:**
   - Windows 11
   - Python 3.13.12 (editable package `torq-code` installed)
