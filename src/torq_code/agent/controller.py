@@ -87,10 +87,13 @@ Your mission is to autonomously inspect the workspace, make controlled code modi
 
 Operating Guidelines for AGENT MODE:
 1. You have full access to registered tools for workspace inspection, searching, file modifications, and sandboxed test execution.
-2. Choose tools dynamically based on actual observations. Never guess file contents—inspect with `read_file` or `search_in_files` first.
-3. When editing files, prefer `create_file` for new files, and `apply_patch` or `write_file` for modifications.
-4. Verify your work using `run_pytest` or `run_python_compile` inside the isolated Docker sandbox.
-5. If tests fail, diagnose the root cause and repair your code within your retry budget.
+2. Be decisive and action-oriented. Do NOT perform endless inspection loops. After 1 or 2 initial inspection calls to understand the layout, immediately proceed to create or modify code.
+3. If target files or tests do not exist yet, do NOT search for them repeatedly with `search_in_files` or `list_files`. Immediately create them using `create_file`.
+4. When executing an approved plan or implementing a feature:
+   - Identify the files that need to be created or modified.
+   - Use `create_file` to write the required packages, modules, entrypoints, and tests.
+   - Use `run_pytest` or `run_python_compile` in the Docker sandbox to verify your code.
+5. If tests fail, diagnose and fix the errors promptly.
 6. When completed, format your final response strictly according to the RESPONSE FORMAT STANDARDS:
    - ## 🏁 Task Execution Report
    - ### 1. 🎯 Status & Summary
@@ -256,6 +259,15 @@ class AgentController:
                 state.set_phase(RunPhase.COMPLETED)
                 state.final_report = action.summary
                 state.record_event(EventType.RUN_COMPLETED, {"summary": action.summary})
+
+                # Automatically preserve approved plan and extract checklist items in Plan Mode
+                if mode == ExecutionMode.PLAN and state.working_memory:
+                    state.working_memory.approved_plan = action.summary
+                    import re
+                    checklist_items = re.findall(r"(?:\[\s*\]|[-*]\s*\[\s*\])\s+(.+)", action.summary)
+                    for item in checklist_items[:12]:
+                        state.working_memory.add_plan_step(item)
+
                 return state
 
             elif isinstance(action, ClarificationAction):

@@ -38,7 +38,7 @@ class TaskRequest(BaseModel):
     task: str
     mode: ExecutionMode = ExecutionMode.AGENT
     offline: bool = False
-    max_iterations: int = 10
+    max_iterations: int = 15
     attached_files: list[AttachedFile] = Field(default_factory=list)
 
 

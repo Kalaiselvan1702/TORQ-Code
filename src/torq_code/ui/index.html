@@ -1153,9 +1153,21 @@
 
     function executePlanInColumn(colId) {
       setColumnMode(colId, 'agent');
+      const col = state.columns.find(c => c.id === colId);
+      let planSummary = '';
+      if (col && col.messages) {
+        const lastAgentMsg = [...col.messages].reverse().find(m => m.role === 'agent' && m.response && m.response.final_report);
+        if (lastAgentMsg) {
+          planSummary = lastAgentMsg.response.final_report;
+        }
+      }
       const input = $(`input-${colId}`);
       if (input) {
-        input.value = 'Execute the approved implementation plan.';
+        if (planSummary) {
+          input.value = `Execute the approved implementation plan:\n\n${planSummary.slice(0, 1500)}`;
+        } else {
+          input.value = 'Execute the approved implementation plan: create the planned files and run tests.';
+        }
         submitTaskForColumn(colId);
       }
     }

@@ -123,6 +123,7 @@ class WorkingMemory(BaseModel):
 
     task_goal: str
     active_mode: ExecutionMode = ExecutionMode.AGENT
+    approved_plan: Optional[str] = None
     workspace_facts: list[str] = Field(default_factory=list)
     plan_steps: list[PlanStep] = Field(default_factory=list)
     mutations: list[MutationEntry] = Field(default_factory=list)
@@ -192,6 +193,12 @@ class WorkingMemory(BaseModel):
             f"- **Active Mode:** {self.active_mode.value.upper()}",
             f"- **Goal:** {self.task_goal}",
         ]
+
+        if self.approved_plan:
+            lines.append("- **Approved Implementation Plan & Roadmap:**")
+            plan_lines = [l for l in self.approved_plan.splitlines() if l.strip()]
+            for pl in plan_lines[:20]:
+                lines.append(f"  {pl}")
 
         if self.workspace_facts:
             lines.append("- **Discovered Workspace Facts:**")
