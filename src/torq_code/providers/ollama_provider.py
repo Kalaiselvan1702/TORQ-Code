@@ -1,0 +1,295 @@
+"""Ollama provider adapter using HTTP API (httpx).
+
+Schema-constrained JSON action protocol as the baseline.
+Native tool_calls not assumed to work until proven by test.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import logging
+from typing import Any
+
+import httpx
+
+from torq_code.config import Settings
+from torq_code.errors import (
+    ProviderResponseError,
+    ProviderTransientError,
+    ProviderUnavailableError,
+)
+from torq_code.gateway import (
+    InferenceRequest,
+    InferenceResponse,
+    MessageRole,
+    ProviderHealth,
+    ResponseKind,
+    TokenUsage,
+    ToolCallRequest,
+    ToolDefinition,
+)
+from torq_code.providers import BaseProvider
+
+logger = logging.getLogger(__name__)
+
+
+# JSON schema for the structured action protocol
+ACTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {
+            "type": "string",
+            "enum": ["tool_call", "final_response", "clarification_needed", "approval_required"],
+        },
+        "tool_name": {"type": "string"},
+        "tool_arguments": {"type": "object"},
+        "text": {"type": "string"},
+    },
+    "required": ["action"],
+}
+
+
+class OllamaProvider(BaseProvider):
+    """Local Ollama provider adapter.
+
+    Uses schema-constrained JSON for structured output since
+    native tool_calls were not demonstrated to work reliably
+    with Qwen2.5-Coder:7B in prior benchmarks.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._base_url = settings.ollama_base_url.rstrip("/")
+        self._model_id = settings.ollama_model
+        self._timeout = settings.model_request_timeout_seconds
+
+    @property
+    def name(self) -> str:
+        return "ollama"
+
+    @property
+    def model_id(self) -> str:
+        return self._model_id
+
+    def is_configured(self) -> bool:
+        return bool(self._base_url)
+
+    def _build_messages(self, request: InferenceRequest) -> list[dict[str, str]]:
+        """Convert normalized messages to Ollama chat format."""
+        messages: list[dict[str, str]] = []
+
+        for msg in request.messages:
+            if msg.role == MessageRole.SYSTEM:
+                messages.append({"role": "system", "content": msg.content or ""})
+            elif msg.role == MessageRole.USER:
+                messages.append({"role": "user", "content": msg.content or ""})
+            elif msg.role == MessageRole.ASSISTANT:
+                content = msg.content or ""
+                if msg.tool_calls:
+                    # Encode tool calls as JSON in content for Ollama
+                    tc_data = [
+                        {"action": "tool_call", "tool_name": tc.name, "tool_arguments": tc.arguments}
+                        for tc in msg.tool_calls
+                    ]
+                    content = json.dumps(tc_data[0] if len(tc_data) == 1 else tc_data)
+                messages.append({"role": "assistant", "content": content})
+            elif msg.role == MessageRole.TOOL:
+                # Ollama doesn't have a native tool role — inject as user message
+                tool_result = f"[Tool Result for {msg.tool_call_id}]: {msg.content or ''}"
+                messages.append({"role": "user", "content": tool_result})
+
+        return messages
+
+    def _inject_schema_instruction(
+        self, messages: list[dict[str, str]], tools: list[ToolDefinition] | None
+    ) -> list[dict[str, str]]:
+        """Inject structured action schema into the system prompt for Ollama."""
+        tool_descriptions = ""
+        if tools:
+            tool_list = []
+            for tool in tools:
+                tool_list.append(
+                    f"- {tool.name}: {tool.description}\n"
+                    f"  Parameters: {json.dumps(tool.parameters, indent=2)}"
+                )
+            tool_descriptions = "\n\nAvailable tools:\n" + "\n".join(tool_list)
+
+        schema_instruction = (
+            "You MUST respond with a single valid JSON object matching this schema:\n"
+            f"```json\n{json.dumps(ACTION_SCHEMA, indent=2)}\n```\n"
+            f"{tool_descriptions}\n\n"
+            "For tool_call: set tool_name and tool_arguments.\n"
+            "For final_response: set text with your answer.\n"
+            "For clarification_needed: set text with your question.\n"
+            "For approval_required: set text describing what needs approval.\n"
+            "Respond ONLY with JSON. No markdown, no explanation outside JSON."
+        )
+
+        # Prepend or merge with existing system message
+        if messages and messages[0]["role"] == "system":
+            messages[0]["content"] = messages[0]["content"] + "\n\n" + schema_instruction
+        else:
+            messages.insert(0, {"role": "system", "content": schema_instruction})
+
+        return messages
+
+    async def complete(self, request: InferenceRequest) -> InferenceResponse:
+        """Send inference request to local Ollama."""
+        start = time.monotonic()
+
+        try:
+            messages = self._build_messages(request)
+            messages = self._inject_schema_instruction(messages, request.tools)
+
+            payload: dict[str, Any] = {
+                "model": self._model_id,
+                "messages": messages,
+                "stream": False,
+                "format": "json",  # Request JSON output mode
+            }
+
+            if request.temperature is not None:
+                payload["options"] = {"temperature": request.temperature}
+
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(
+                    f"{self._base_url}/api/chat",
+                    json=payload,
+                )
+                response.raise_for_status()
+                data = response.json()
+
+            latency_ms = (time.monotonic() - start) * 1000
+            return self._normalize_response(data, latency_ms)
+
+        except httpx.ConnectError:
+            raise ProviderUnavailableError(
+                f"Cannot connect to Ollama at {self._base_url}. "
+                "Ensure Ollama is running: ollama serve",
+                provider=self.name,
+            )
+        except httpx.TimeoutException:
+            raise ProviderTransientError(
+                f"Ollama request timed out after {self._timeout}s",
+                provider=self.name,
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                raise ProviderUnavailableError(
+                    f"Ollama model '{self._model_id}' not found. "
+                    f"Check available models: ollama list",
+                    provider=self.name,
+                )
+            raise ProviderTransientError(
+                f"Ollama HTTP error {e.response.status_code}",
+                provider=self.name,
+            )
+        except (ProviderUnavailableError, ProviderTransientError):
+            raise
+        except Exception as e:
+            raise ProviderTransientError(
+                f"Ollama unexpected error: {type(e).__name__}: {e}",
+                provider=self.name,
+            )
+
+    def _normalize_response(self, data: dict[str, Any], latency_ms: float) -> InferenceResponse:
+        """Parse Ollama's JSON response and normalize it."""
+        message = data.get("message", {})
+        content = message.get("content", "")
+
+        # Try to parse as structured JSON action
+        tool_calls: list[ToolCallRequest] = []
+        text: str | None = None
+        kind = ResponseKind.FINAL
+
+        try:
+            parsed = json.loads(content)
+            action = parsed.get("action", "final_response")
+
+            if action == "tool_call":
+                tool_name = parsed.get("tool_name", "")
+                tool_args = parsed.get("tool_arguments", {})
+                if tool_name:
+                    tool_calls.append(ToolCallRequest(
+                        name=tool_name,
+                        arguments=tool_args if isinstance(tool_args, dict) else {},
+                    ))
+                    kind = ResponseKind.TOOL_CALLS
+                else:
+                    text = content
+                    kind = ResponseKind.FINAL
+
+            elif action == "final_response":
+                text = parsed.get("text", content)
+                kind = ResponseKind.FINAL
+
+            elif action == "clarification_needed":
+                text = parsed.get("text", content)
+                kind = ResponseKind.CLARIFICATION
+
+            elif action == "approval_required":
+                text = parsed.get("text", content)
+                kind = ResponseKind.CLARIFICATION  # treated as clarification until approval system
+
+            else:
+                text = content
+                kind = ResponseKind.FINAL
+
+        except (json.JSONDecodeError, TypeError, KeyError):
+            # Non-JSON response — treat as final text
+            text = content
+            kind = ResponseKind.FINAL
+            logger.debug("Ollama returned non-JSON response, treating as final text")
+
+        # Token usage from Ollama
+        usage = None
+        if "prompt_eval_count" in data or "eval_count" in data:
+            usage = TokenUsage(
+                prompt_tokens=data.get("prompt_eval_count"),
+                completion_tokens=data.get("eval_count"),
+                total_tokens=(data.get("prompt_eval_count") or 0) + (data.get("eval_count") or 0),
+            )
+
+        return InferenceResponse(
+            provider=self.name,
+            model=self._model_id,
+            kind=kind,
+            tool_calls=tool_calls,
+            text=text,
+            finish_reason="stop",
+            usage=usage,
+            latency_ms=latency_ms,
+        )
+
+    async def health_check(self) -> ProviderHealth:
+        """Check if Ollama is running and the model is available."""
+        if not self.is_configured():
+            return ProviderHealth.UNCONFIGURED
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                # Check Ollama is running
+                response = await client.get(f"{self._base_url}/api/tags")
+                response.raise_for_status()
+                data = response.json()
+
+                # Check if the configured model is available
+                models = [m.get("name", "") for m in data.get("models", [])]
+                # Ollama uses name:tag format, check with and without tag
+                model_base = self._model_id.split(":")[0].lower()
+                for m in models:
+                    if m.lower().startswith(model_base):
+                        return ProviderHealth.HEALTHY
+
+                logger.info(
+                    "Ollama running but model '%s' not found. Available: %s",
+                    self._model_id,
+                    ", ".join(models[:10]),
+                )
+                return ProviderHealth.DEGRADED
+
+        except httpx.ConnectError:
+            return ProviderHealth.UNAVAILABLE
+        except Exception as e:
+            logger.debug("Ollama health check failed: %s", e)
+            return ProviderHealth.UNAVAILABLE
