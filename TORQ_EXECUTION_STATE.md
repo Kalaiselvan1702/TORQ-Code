@@ -1,8 +1,8 @@
 # TORQ CODE — Execution State
 
 **Last Updated:** 2026-11-18T23:12:00 IST
-**Active Phase:** Phase 1 (Local Development) — Complete & Verified | Phase 2 (Hardening) — Complete & Verified
-**Overall Status:** Green (Local MVP fully functional, 103/103 automated tests passing, real offline agent loop verified)
+**Active Phase:** Phase 5 (Docker Sandbox & Containerization) — Complete & Verified
+**Overall Status:** Green (Local MVP + Web UI + Docker Sandbox infrastructure verified, 116/116 automated tests passing)
 
 ---
 
@@ -16,7 +16,7 @@
   - Replaced stale Ollama-only assumption with Gemini → Groq → Ollama cascade.
   - Zero additional cost policy strictly maintained (Free tiers only, no paid upgrades).
   - Preserved opt-in cloud data consent and privacy controls.
-  - Host execution of model-generated code remains strictly blocked until Phase 5 Docker sandbox.
+  - Host execution of model-generated code remains strictly blocked; execution routed exclusively through Docker sandbox.
 
 ---
 
@@ -27,7 +27,7 @@
   - Windows 11
   - Python 3.13.12 (editable package `torq-code` installed)
   - Ollama running locally at `http://localhost:11434` with 7 models (including `qwen2.5-coder:7b`)
-  - Docker Desktop 29.8.2 available
+  - Docker Desktop 29.8.2 installed
 
 ---
 
@@ -52,7 +52,24 @@
 | Structured Action Protocol (`torq_code.agent.action_protocol`) | Done | `test_action_protocol.py` | `tool_call`, `final_response`, `clarification`, `approval` |
 | Event Ledger & Run State (`torq_code.agent.state`) | Done | `test_state.py`, real run | Provider-neutral audit trail, disk persistence |
 | Agent Controller (`torq_code.agent.controller`) | Done | `test_controller.py`, real run | Dynamic tool selection, observation loop, bounds |
-| CLI (`torq_code.cli`) | Done | Live commands | `doctor`, `providers`, `config`, `run`, `chat`, `init` |
+| CLI (`torq_code.cli`) | Done | Live commands | `doctor`, `providers`, `config`, `run`, `chat`, `init`, `ui` |
+| Web Dashboard (`torq_code.ui`) | Done | `test_ui.py` | FastAPI + Tailwind CSS dark-mode dashboard |
+| Execution Contracts (`torq_code.execution.contracts`) | Done | `test_sandbox.py` | `SandboxJobRequest` & `SandboxResult` typed models |
+| Docker Sandbox Manager (`torq_code.execution.sandbox`) | Done | `test_sandbox.py` | Ephemeral snapshots, diffs, network denial, resource limits |
+| Sandboxed Validation Tools (`torq_code.tools.testing`) | Done | `test_sandbox.py` | `run_pytest`, `run_python_compile` |
+| Dockerization Assets | Done | Code review | Multi-stage `Dockerfile`, `docker/sandbox.Dockerfile`, `compose.yaml` |
+
+---
+
+## 4. Test Evidence
+
+- **Automated Test Run:** `python -m pytest tests/unit -v`
+- **Result:** **116 passed**, 0 failed, 0 skipped in 1.48s
+- **Live End-to-End Run:**
+  - Command: `torq run --offline --workspace E:\Aiver\TORQ\test_workspace "List the files and describe what you see"`
+  - Exit code: 0, verified dynamic tool invocation and file change tracking.
+- **User Manual Testing:** Passed and signed off (all commands verified in PowerShell).
+- **Web Dashboard:** Tested and verified with `TestClient` (6 API tests passing).
 
 ---
 

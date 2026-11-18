@@ -155,6 +155,10 @@ def create_default_registry() -> ToolRegistry:
         CreateFileTool,
         WriteFileTool,
     )
+    from torq_code.tools.testing import (
+        RunPytestTool,
+        RunPythonCompileTool,
+    )
 
     registry = ToolRegistry()
     registry.register(ListFilesTool())
@@ -164,4 +168,6 @@ def create_default_registry() -> ToolRegistry:
     registry.register(CreateFileTool())
     registry.register(WriteFileTool())
     registry.register(ApplyPatchTool())
+    registry.register(RunPytestTool())
+    registry.register(RunPythonCompileTool())
     return registry
