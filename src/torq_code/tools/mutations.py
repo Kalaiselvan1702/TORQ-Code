@@ -198,7 +198,21 @@ class ApplyPatchTool(ToolHandler):
 
             original = target_path.read_text(encoding="utf-8", errors="replace")
 
-            count = original.count(target_content)
+            # Try exact match first
+            actual_target = target_content
+            if actual_target not in original:
+                # Try CRLF/LF normalization
+                original_norm = original.replace("\r\n", "\n")
+                target_norm = target_content.replace("\r\n", "\n")
+                if target_norm in original_norm:
+                    original = original_norm
+                    actual_target = target_norm
+                elif target_norm.rstrip("\n") in original_norm:
+                    # Tolerance for trailing newline difference
+                    actual_target = target_norm.rstrip("\n")
+                    original = original_norm
+
+            count = original.count(actual_target)
             if count == 0:
                 return ToolResult(
                     success=False,
@@ -212,7 +226,7 @@ class ApplyPatchTool(ToolHandler):
                     error=f"target_content matched {count} times in '{rel_path}'. Provide a more specific snippet.",
                 )
 
-            modified = original.replace(target_content, replacement_content, 1)
+            modified = original.replace(actual_target, replacement_content, 1)
             target_path.write_text(modified, encoding="utf-8")
 
             diff = generate_unified_diff(original, modified, rel_path)

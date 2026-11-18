@@ -106,3 +106,23 @@ async def test_apply_patch_multiple_matches_rejected(tmp_path):
     )
     assert not result.success
     assert "matched 2 times" in result.error
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_trailing_newline_tolerance(tmp_path):
+    target = tmp_path / "calc.py"
+    # File without trailing newline
+    target.write_text("def add(a, b):\n    return a + b", encoding="utf-8")
+
+    tool = ApplyPatchTool()
+    # Model target has trailing newline
+    result = await tool.execute(
+        {
+            "path": "calc.py",
+            "target_content": "def add(a, b):\n    return a + b\n",
+            "replacement_content": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+        },
+        workspace_root=str(tmp_path),
+    )
+    assert result.success
+    assert "def sub" in target.read_text(encoding="utf-8")
