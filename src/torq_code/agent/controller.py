@@ -22,7 +22,12 @@ from torq_code.agent.action_protocol import (
     ToolCallAction,
     parse_action_from_response,
 )
-from torq_code.agent.memory import ExecutionMode, PlanStepStatus
+from torq_code.agent.memory import (
+    CommonKnowledgeBase,
+    ExecutionMode,
+    PlanStepStatus,
+    WorkingMemory,
+)
 from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import Settings
 from torq_code.errors import (
@@ -140,6 +145,8 @@ class AgentController:
         *,
         mode: ExecutionMode = ExecutionMode.AGENT,
         max_iterations: Optional[int] = None,
+        initial_working_memory: Optional[WorkingMemory] = None,
+        knowledge_base: Optional[CommonKnowledgeBase] = None,
     ) -> RunState:
         """Run the model-directed task execution loop in the requested mode."""
         # 1. Initialize Run State with Mode and Working Memory
@@ -149,7 +156,11 @@ class AgentController:
             mode=mode,
             max_iterations=max_iterations or self.settings.max_agent_iterations,
             max_repair_attempts=self.settings.max_repair_attempts,
+            working_memory=initial_working_memory,
         )
+        if state.working_memory:
+            state.working_memory.task_goal = task
+            state.working_memory.active_mode = mode
         state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root, "mode": mode.value})
 
         # 2. Select System Prompt per Mode
@@ -162,13 +173,24 @@ class AgentController:
 
         state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=sys_prompt))
 
-        # 3. Add Initial Task with Compact Working Memory Context
+        # 3. Add Initial Task with Knowledge Base and Working Memory Context
+        kb_block = knowledge_base.to_markdown_context() if knowledge_base else ""
         memory_block = state.working_memory.to_markdown_context() if state.working_memory else ""
+        
+        context_parts = []
+        if kb_block:
+            context_parts.append(kb_block)
+        if memory_block:
+            context_parts.append(memory_block)
+        joined_context = "\n\n".join(context_parts)
+        if joined_context:
+            joined_context = f"\n\n{joined_context}"
+
         initial_content = (
             f"Task: {task}\n"
             f"Execution Mode: {mode.value.upper()}\n"
-            f"Workspace root: {workspace_root}\n\n"
-            f"{memory_block}\n\n"
+            f"Workspace root: {workspace_root}"
+            f"{joined_context}\n\n"
             f"Please inspect the workspace and address the request according to {mode.value.upper()} mode guidelines."
         )
         state.add_message(ConversationMessage(

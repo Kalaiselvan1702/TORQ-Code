@@ -7,290 +7,448 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
   <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
           colors: {
             brand: {
               50: '#ecfeff',
               100: '#cffafe',
+              400: '#22d3ee',
               500: '#06b6d4',
               600: '#0891b2',
               900: '#164e63',
             },
-            dark: {
-              800: '#1e293b',
-              850: '#172033',
-              900: '#0f172a',
-              950: '#090d16',
+            surface: {
+              950: '#070a10',
+              900: '#0c101a',
+              850: '#111726',
+              800: '#172033',
+              750: '#1e2942',
+              700: '#283554',
             }
           }
         }
       }
     }
   </script>
+
   <style>
-    /* Custom scrollbar */
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0f172a; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: #475569; }
-    pre { white-space: pre-wrap; word-wrap: break-word; }
+    /* Sleek Custom Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #283554; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4d75; }
+
+    /* Ambient Canvas Lighting */
+    body {
+      background-color: #070a10;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(6, 182, 212, 0.04) 0%, transparent 60%),
+        radial-gradient(circle at 100% 100%, rgba(168, 85, 247, 0.03) 0%, transparent 50%);
+    }
+
+    /* Markdown Typography & Tables */
+    .prose-torq {
+      font-size: 0.875rem;
+      line-height: 1.65;
+      color: #e2e8f0;
+    }
+    .prose-torq h1, .prose-torq h2, .prose-torq h3, .prose-torq h4 {
+      color: #f8fafc;
+      font-weight: 700;
+      margin-top: 1.25rem;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.015em;
+    }
+    .prose-torq h1 { font-size: 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.35rem; }
+    .prose-torq h2 { font-size: 1.1rem; }
+    .prose-torq h3 { font-size: 0.95rem; }
+    .prose-torq p { margin-bottom: 0.75rem; }
+    .prose-torq ul, .prose-torq ol { margin-bottom: 0.75rem; padding-left: 1.25rem; }
+    .prose-torq ul { list-style-type: disc; }
+    .prose-torq ol { list-style-type: decimal; }
+    .prose-torq li { margin-bottom: 0.25rem; }
+    .prose-torq blockquote {
+      border-left: 3px solid #06b6d4;
+      padding-left: 0.85rem;
+      color: #94a3b8;
+      font-style: italic;
+      margin: 0.75rem 0;
+    }
+
+    /* Modern Markdown Table Styling */
+    .prose-torq table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin: 1rem 0;
+      font-size: 0.8rem;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 0.5rem;
+      overflow: hidden;
+      background: rgba(12, 16, 26, 0.6);
+    }
+    .prose-torq th {
+      background: #111726;
+      color: #94a3b8;
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 0.7rem;
+      letter-spacing: 0.05em;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: left;
+    }
+    .prose-torq td {
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      color: #cbd5e1;
+    }
+    .prose-torq tr:last-child td { border-bottom: none; }
+    .prose-torq tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
+    .prose-torq tr:hover td { background: rgba(6, 182, 212, 0.04); }
+
+    /* Code Block Formatting & Headers */
+    .code-container {
+      position: relative;
+      margin: 0.75rem 0;
+      border-radius: 0.5rem;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #06090f;
+      overflow: hidden;
+    }
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.35rem 0.75rem;
+      background: #0f1422;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: #94a3b8;
+    }
+    .code-copy-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: transparent;
+      color: #94a3b8;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 0.35rem;
+      padding: 0.2rem 0.5rem;
+      font-size: 0.68rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .code-copy-btn:hover {
+      color: #38bdf8;
+      border-color: #38bdf8;
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .prose-torq pre {
+      margin: 0;
+      padding: 0.75rem 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      overflow-x: auto;
+      color: #e2e8f0;
+      background: transparent;
+    }
+    .prose-torq code:not(pre code) {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      padding: 0.15rem 0.35rem;
+      border-radius: 0.25rem;
+      background: rgba(255, 255, 255, 0.07);
+      color: #38bdf8;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    /* Tool Call Collapsible Accordion */
+    details.tool-accordion {
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(12, 16, 26, 0.5);
+      border-radius: 0.5rem;
+      margin: 0.35rem 0;
+      overflow: hidden;
+      transition: all 0.15s ease;
+    }
+    details.tool-accordion[open] {
+      border-color: rgba(56, 189, 248, 0.2);
+      background: rgba(12, 16, 26, 0.85);
+    }
+    summary.tool-summary {
+      cursor: pointer;
+      padding: 0.45rem 0.75rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    summary.tool-summary:hover {
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    /* Drag and Drop Overlay */
+    .drag-over-active {
+      border-color: #38bdf8 !important;
+      background-color: rgba(56, 189, 248, 0.08) !important;
+    }
   </style>
 </head>
-<body class="bg-dark-950 text-slate-100 flex h-screen overflow-hidden font-sans">
+<body class="bg-surface-950 text-slate-100 flex h-screen overflow-hidden font-sans antialiased">
 
-  <!-- Left Sidebar (Workspace Explorer) -->
-  <aside class="w-72 bg-dark-900 border-r border-slate-800 flex flex-col shrink-0">
+  <!-- Left Sidebar (Workspace & Context Navigator) -->
+  <aside class="w-72 bg-surface-900 border-r border-slate-800/80 flex flex-col shrink-0 z-20">
     <!-- Brand Header -->
-    <div class="h-16 flex items-center px-4 border-b border-slate-800 justify-between bg-dark-850">
-      <div class="flex items-center space-x-2">
-        <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-600 to-emerald-400 flex items-center justify-center font-bold text-white shadow-lg shadow-cyan-900/30">
+    <div class="h-14 flex items-center px-4 border-b border-slate-800/80 justify-between bg-surface-900">
+      <div class="flex items-center space-x-2.5">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-emerald-400 flex items-center justify-center font-black text-slate-950 text-xs shadow-md shadow-cyan-500/20">
           T
         </div>
         <div>
-          <span class="font-bold tracking-tight text-white">TORQ <span class="text-cyan-400">CODE</span></span>
-          <span class="text-[10px] text-cyan-300 font-mono ml-1 px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-800">v0.1.0</span>
+          <span class="font-extrabold tracking-tight text-white text-sm">TORQ <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">CODE</span></span>
+          <span class="text-[9px] text-cyan-300 font-mono ml-1 px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-800">v0.1.0</span>
         </div>
       </div>
-      <button onclick="fetchStatus()" title="Refresh Status" class="text-slate-400 hover:text-cyan-400 text-sm p-1.5 rounded hover:bg-slate-800 transition">
+      <button onclick="fetchStatus()" title="Refresh Status" class="text-slate-400 hover:text-cyan-400 text-xs p-1.5 rounded hover:bg-surface-800 transition">
         <i class="fa-solid fa-arrows-rotate"></i>
       </button>
     </div>
 
     <!-- Active Workspace Info -->
-    <div class="p-3 border-b border-slate-800 bg-dark-900/50">
-      <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+    <div class="p-3 border-b border-slate-800/60 bg-surface-950/40">
+      <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
         <span>Workspace</span>
-        <span class="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-1.5 py-0.2 rounded font-mono">CONFIDENTIAL</span>
+        <span class="text-[9px] text-emerald-400 bg-emerald-950/80 border border-emerald-800/80 px-1.5 py-0.5 rounded font-mono font-bold tracking-wide">CONFIDENTIAL</span>
       </div>
-      <div id="workspace-path" class="text-xs font-mono text-slate-300 truncate bg-slate-950/70 p-1.5 rounded border border-slate-800" title="Workspace Root">
+      <div id="workspace-path" class="text-xs font-mono text-slate-300 truncate bg-surface-950 p-2 rounded-lg border border-slate-800/80 shadow-inner" title="Workspace Root">
         Loading...
       </div>
     </div>
 
-    <!-- Provider Status Section -->
-    <div class="p-3 border-b border-slate-800">
-      <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Inference Cascade</div>
+    <!-- Inference Cascade Status -->
+    <div class="p-3 border-b border-slate-800/60">
+      <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2 flex items-center justify-between">
+        <span>Inference Cascade</span>
+        <span id="cascade-speed" class="text-[9px] text-cyan-400 font-mono">0ms latency</span>
+      </div>
       <div class="space-y-1.5 text-xs font-mono">
-        <div id="badge-gemini" class="flex items-center justify-between p-1.5 rounded bg-slate-950/40 border border-slate-800/80">
+        <div id="badge-gemini" class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-surface-950/70 border border-slate-800/60">
           <span class="flex items-center"><i class="fa-solid fa-cloud text-slate-500 mr-2 text-[10px]"></i>Gemini 3.8</span>
           <span id="status-gemini" class="text-[10px] text-slate-500">checking...</span>
         </div>
-        <div id="badge-groq" class="flex items-center justify-between p-1.5 rounded bg-slate-950/40 border border-slate-800/80">
+        <div id="badge-groq" class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-surface-950/70 border border-slate-800/60">
           <span class="flex items-center"><i class="fa-solid fa-bolt text-slate-500 mr-2 text-[10px]"></i>Groq Free</span>
           <span id="status-groq" class="text-[10px] text-slate-500">checking...</span>
         </div>
-        <div id="badge-ollama" class="flex items-center justify-between p-1.5 rounded bg-slate-950/40 border border-slate-800/80">
+        <div id="badge-ollama" class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-surface-950/70 border border-slate-800/60">
           <span class="flex items-center"><i class="fa-solid fa-microchip text-emerald-400 mr-2 text-[10px]"></i>Ollama Local</span>
           <span id="status-ollama" class="text-[10px] text-emerald-400 font-bold">Ready</span>
         </div>
       </div>
     </div>
 
-    <!-- File Explorer Section -->
-    <div class="flex-1 overflow-y-auto p-3">
-      <div class="flex items-center justify-between text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
-        <span>Files</span>
+    <!-- Workspace Files Section with Quick-Attach -->
+    <div class="flex-1 overflow-y-auto p-3 flex flex-col">
+      <div class="flex items-center justify-between text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
+        <span>Files (Click to Preview / Attach)</span>
         <button onclick="fetchFiles()" title="Refresh Files" class="hover:text-cyan-400 text-xs">
           <i class="fa-solid fa-sync"></i>
         </button>
       </div>
-      <div id="file-list" class="space-y-1 text-xs font-mono">
+      <div id="file-list" class="space-y-1 text-xs font-mono flex-1">
         <div class="text-slate-500 italic p-2">Loading files...</div>
       </div>
     </div>
 
     <!-- Mode Toggle Footer -->
-    <div class="p-3 bg-dark-850 border-t border-slate-800 flex items-center justify-between text-xs">
-      <span class="text-slate-400 flex items-center">
+    <div class="p-3 bg-surface-900 border-t border-slate-800/80 flex items-center justify-between text-xs">
+      <span class="text-slate-400 flex items-center font-medium">
         <i class="fa-solid fa-shield-halved text-cyan-400 mr-1.5"></i> Offline Only
       </span>
       <label class="relative inline-flex items-center cursor-pointer">
-        <input type="checkbox" id="offline-toggle" class="sr-only peer" checked>
-        <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-600"></div>
+        <input type="checkbox" id="offline-toggle" class="sr-only peer">
+        <div class="w-8 h-4 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-cyan-500"></div>
       </label>
     </div>
   </aside>
 
-  <!-- Main Content Area -->
-  <main class="flex-1 flex flex-col bg-dark-950 overflow-hidden relative">
+  <!-- Main Content Viewport -->
+  <main class="flex-1 flex flex-col bg-surface-950 overflow-hidden relative">
 
-    <!-- Top App Bar -->
-    <header class="h-16 border-b border-slate-800 bg-dark-900/40 backdrop-blur px-6 flex items-center justify-between shrink-0">
-      <div class="flex items-center space-x-4">
-        <!-- 3-Mode Segmented Selector -->
-        <div class="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 shadow-inner text-xs font-semibold">
-          <button id="mode-ask-btn" onclick="setMode('ask')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
-            <i class="fa-solid fa-comment-dots text-cyan-400"></i>
-            <span>Ask</span>
-          </button>
-          <button id="mode-plan-btn" onclick="setMode('plan')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
-            <i class="fa-solid fa-clipboard-list text-purple-400"></i>
-            <span>Plan</span>
-          </button>
-          <button id="mode-agent-btn" onclick="setMode('agent')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5">
-            <i class="fa-solid fa-robot"></i>
-            <span>Agent</span>
-          </button>
+    <!-- Top Navigation & Session Hub -->
+    <header class="h-14 border-b border-slate-800/80 bg-surface-900/60 backdrop-blur-md px-4 flex items-center justify-between shrink-0 z-10">
+      
+      <!-- Chat Columns & Thread Switcher Tabs -->
+      <div class="flex items-center space-x-2 overflow-x-auto py-1">
+        <div id="session-tabs-container" class="flex items-center space-x-1.5">
+          <!-- Populated by JS: Session pills -->
         </div>
-
-        <span id="mode-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center font-mono">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>
-          Agent Mode (Autonomous + Docker Sandbox)
-        </span>
+        <button onclick="createNewColumn()" title="New Chat Column / Thread" class="text-xs px-2.5 py-1.5 rounded-lg border border-dashed border-slate-700 text-slate-400 hover:text-cyan-400 hover:border-cyan-500 transition flex items-center space-x-1">
+          <i class="fa-solid fa-plus text-[10px]"></i>
+          <span>New Column</span>
+        </button>
       </div>
-      <div class="flex items-center space-x-3 text-xs">
-        <button onclick="toggleMemoryDrawer()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition flex items-center">
-          <i class="fa-solid fa-brain mr-1.5 text-cyan-400"></i> Working Memory
+
+      <!-- Action Tools & Layout Controls -->
+      <div class="flex items-center space-x-2 text-xs">
+        <!-- View Layout Toggle: Split 2-Column vs Single Tabbed -->
+        <button id="view-layout-btn" onclick="toggleLayoutView()" title="Toggle Split View / Single View" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-slate-300 transition flex items-center space-x-1.5 border border-slate-700/60">
+          <i id="view-layout-icon" class="fa-solid fa-columns text-cyan-400"></i>
+          <span id="view-layout-text">Split View</span>
         </button>
-        <button onclick="clearChat()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
-          <i class="fa-solid fa-trash-can mr-1.5"></i> Clear Chat
+
+        <!-- Common Knowledge Base Drawer Trigger -->
+        <button onclick="toggleKnowledgeDrawer()" title="Shared Global Knowledge Base" class="px-3 py-1.5 rounded-lg bg-amber-950/40 hover:bg-amber-900/40 text-amber-300 border border-amber-800/60 transition flex items-center space-x-1.5 font-medium">
+          <i class="fa-solid fa-database text-amber-400"></i>
+          <span>Knowledge Base</span>
+          <span id="kb-badge-count" class="px-1.5 py-0.2 rounded-full bg-amber-900/80 text-[10px] font-mono">0</span>
         </button>
-        <a href="/docs" target="_blank" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
-          <i class="fa-solid fa-book mr-1.5"></i> API Docs
-        </a>
+
+        <!-- Active Working Memory Drawer Trigger -->
+        <button onclick="toggleMemoryDrawer()" title="Active Column Working Memory" class="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-slate-200 border border-slate-700/60 transition flex items-center space-x-1.5">
+          <i class="fa-solid fa-brain text-cyan-400"></i>
+          <span>Working Memory</span>
+        </button>
+
+        <!-- Clear Chat -->
+        <button onclick="clearCurrentColumnChat()" title="Clear Active Chat" class="p-2 rounded-lg bg-surface-800 hover:bg-red-950/50 hover:text-red-400 text-slate-400 transition">
+          <i class="fa-solid fa-trash-can text-xs"></i>
+        </button>
       </div>
     </header>
 
-    <!-- Chat Activity Stream -->
-    <div id="chat-stream" class="flex-1 overflow-y-auto p-6 space-y-6">
-
-      <!-- Welcome Banner -->
-      <div id="welcome-card" class="bg-gradient-to-br from-dark-900 to-dark-850 p-6 rounded-2xl border border-slate-800 shadow-xl max-w-3xl mx-auto">
-        <div class="flex items-start space-x-4">
-          <div class="w-12 h-12 rounded-xl bg-cyan-950 border border-cyan-700/60 flex items-center justify-center text-cyan-400 text-xl shrink-0">
-            <i class="fa-solid fa-robot"></i>
-          </div>
-          <div>
-            <h2 class="text-lg font-bold text-white">Welcome to TORQ CODE Dashboard</h2>
-            <p class="text-sm text-slate-400 mt-1">
-              Your model-directed, tool-using AI coding agent. It inspects workspaces, generates structured actions, previews file diffs, and requests human confirmation before destructive operations.
-            </p>
-            <div class="mt-4 flex flex-wrap gap-2 text-xs">
-              <button onclick="setPrompt('List all files and describe the project structure')" class="bg-slate-800/80 hover:bg-cyan-950 hover:text-cyan-300 hover:border-cyan-700 border border-slate-700 px-3 py-1.5 rounded-lg text-slate-300 transition">
-                <i class="fa-solid fa-magnifying-glass mr-1.5 text-cyan-400"></i> Inspect Project Structure
-              </button>
-              <button onclick="setPrompt('Create a python file named calculator.py with add, subtract, multiply, and divide functions')" class="bg-slate-800/80 hover:bg-cyan-950 hover:text-cyan-300 hover:border-cyan-700 border border-slate-700 px-3 py-1.5 rounded-lg text-slate-300 transition">
-                <i class="fa-solid fa-code mr-1.5 text-emerald-400"></i> Generate Calculator Code
-              </button>
-              <button onclick="setPrompt('What is the current status of the workspace?')" class="bg-slate-800/80 hover:bg-cyan-950 hover:text-cyan-300 hover:border-cyan-700 border border-slate-700 px-3 py-1.5 rounded-lg text-slate-300 transition">
-                <i class="fa-solid fa-clipboard-check mr-1.5 text-amber-400"></i> Workspace Status
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- Pending Approval Banner (hidden by default) -->
-    <div id="approval-card" class="hidden absolute bottom-24 left-6 right-6 max-w-3xl mx-auto bg-dark-900 border-2 border-amber-500 rounded-xl p-4 shadow-2xl z-20">
-      <div class="flex items-start justify-between">
-        <div class="flex items-center space-x-2 text-amber-400 font-bold text-sm">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-          <span>Human Approval Required</span>
-        </div>
-        <span id="approval-op-badge" class="text-xs px-2 py-0.5 rounded bg-amber-950 text-amber-300 font-mono">apply_patch</span>
-      </div>
-      <p id="approval-target-text" class="text-xs text-slate-300 mt-2 font-mono bg-slate-950 p-2 rounded border border-slate-800 truncate"></p>
-      <div id="approval-diff-container" class="mt-2 max-h-48 overflow-y-auto bg-black p-2 rounded text-[11px] font-mono text-slate-300 border border-slate-800">
-        <pre id="approval-diff-text"></pre>
-      </div>
-      <div class="mt-3 flex justify-end space-x-3">
-        <button onclick="resolveApproval(false)" class="px-4 py-1.5 rounded-lg bg-red-950/80 hover:bg-red-900 border border-red-700 text-red-200 text-xs font-semibold transition">
-          <i class="fa-solid fa-xmark mr-1.5"></i> Deny
-        </button>
-        <button onclick="resolveApproval(true)" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-900/40 transition">
-          <i class="fa-solid fa-check mr-1.5"></i> Approve Execution
-        </button>
-      </div>
-    </div>
-
-    <!-- Input Box -->
-    <div class="p-4 bg-dark-900/90 border-t border-slate-800 backdrop-blur shrink-0">
-      <div class="max-w-4xl mx-auto flex items-end space-x-3">
-        <div class="flex-1 bg-slate-950 rounded-xl border border-slate-800 focus-within:border-cyan-500 transition px-4 py-2.5 shadow-inner">
-          <textarea id="task-input" rows="1" placeholder="Instruct TORQ CODE to inspect, create, or modify code... (Enter to send, Shift+Enter for newline)" class="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none max-h-32"></textarea>
-        </div>
-        <button id="send-btn" onclick="submitTask()" class="h-10 px-5 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-500 hover:from-cyan-500 hover:to-emerald-400 font-semibold text-white text-sm flex items-center justify-center shadow-lg shadow-cyan-900/30 transition shrink-0">
-          <span id="btn-text"><i class="fa-solid fa-paper-plane mr-2"></i>Send</span>
-          <span id="btn-spinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
-        </button>
-      </div>
+    <!-- Multi-Column Viewport Container -->
+    <div id="columns-viewport" class="flex-1 flex overflow-hidden">
+      <!-- Chat columns injected dynamically by JS -->
     </div>
 
   </main>
 
-  <!-- File Preview Modal -->
-  <div id="file-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-    <div class="bg-dark-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl">
-      <div class="p-4 border-b border-slate-800 flex items-center justify-between">
-        <span id="modal-filename" class="font-mono text-sm text-cyan-400 font-bold"></span>
-        <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+  <!-- Common Knowledge Base Slide-Over Drawer -->
+  <div id="knowledge-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-surface-900 border-l border-slate-800/90 shadow-2xl z-40 flex flex-col">
+    <div class="p-4 border-b border-slate-800/80 flex items-center justify-between bg-surface-850">
+      <div class="flex items-center space-x-2 text-amber-400 font-bold text-sm">
+        <i class="fa-solid fa-database"></i>
+        <span>Common Knowledge Base</span>
       </div>
-      <div class="flex-1 overflow-y-auto p-4 bg-slate-950 text-xs font-mono text-slate-300">
-        <pre id="modal-content"></pre>
+      <button onclick="toggleKnowledgeDrawer()" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-sm"></i></button>
+    </div>
+    
+    <div class="p-3 bg-amber-950/20 border-b border-amber-900/30 text-xs text-amber-200/80">
+      <i class="fa-solid fa-circle-info mr-1 text-amber-400"></i>
+      Shared across all chat columns. Automatically syncs discoveries made during inspections and executions.
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono">
+      <!-- Global Facts -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-amber-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Global Discovered Facts</span>
+          <span id="kb-facts-counter" class="text-slate-400 font-normal">0 facts</span>
+        </div>
+        <ul id="kb-facts-list" class="space-y-1.5 text-slate-300 list-disc list-inside">
+          <li class="italic text-slate-500">No facts captured yet</li>
+        </ul>
+      </div>
+
+      <!-- Architecture Notes -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-cyan-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Architecture & Design Guidelines</span>
+          <span id="kb-notes-counter" class="text-slate-400 font-normal">0 notes</span>
+        </div>
+        <ul id="kb-notes-list" class="space-y-1.5 text-slate-300 list-disc list-inside">
+          <li class="italic text-slate-500">No architecture notes yet</li>
+        </ul>
+      </div>
+
+      <!-- Add Manual Fact / Note -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800/90">
+        <div class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider mb-2">
+          + Add Manual Entry to Knowledge Base
+        </div>
+        <input id="kb-manual-input" type="text" placeholder="Add guideline or workspace fact..." class="w-full bg-surface-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500 mb-2">
+        <div class="flex justify-end space-x-2">
+          <button onclick="addManualKnowledge('note')" class="px-2.5 py-1 rounded bg-surface-800 hover:bg-slate-700 text-slate-300 text-[11px] transition">Add Note</button>
+          <button onclick="addManualKnowledge('fact')" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] shadow transition">Add Fact</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Working Memory Drawer -->
-  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-96 bg-dark-900 border-l border-slate-800 shadow-2xl z-40 flex flex-col">
-    <div class="p-4 border-b border-slate-800 flex items-center justify-between">
-      <div class="flex items-center space-x-2 text-cyan-400 font-semibold text-sm">
+  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-surface-900 border-l border-slate-800/90 shadow-2xl z-40 flex flex-col">
+    <div class="p-4 border-b border-slate-800/80 flex items-center justify-between bg-surface-850">
+      <div class="flex items-center space-x-2 text-cyan-400 font-bold text-sm">
         <i class="fa-solid fa-brain"></i>
-        <span>Working Memory & State</span>
+        <span>Column Working Memory</span>
       </div>
-      <button onclick="toggleMemoryDrawer()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      <button onclick="toggleMemoryDrawer()" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-sm"></i></button>
     </div>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono">
       <!-- Active Mode & Goal -->
-      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Active Task Goal</div>
-        <div id="wm-goal" class="text-slate-200 font-sans">No task active yet</div>
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider mb-1">Active Task Goal</div>
+        <div id="wm-goal" class="text-slate-200 font-sans text-xs">No active task in this column</div>
+      </div>
+
+      <!-- Execution Plan Checklist -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-purple-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Execution Checklist</span>
+          <span id="wm-steps-count" class="text-slate-400 font-normal">0</span>
+        </div>
+        <div id="wm-steps-list" class="space-y-1.5 text-slate-300">
+          <div class="italic text-slate-500">No active plan checklist</div>
+        </div>
       </div>
 
       <!-- Discovered Workspace Facts -->
-      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-          <span>Discovered Facts</span>
-          <span id="wm-facts-count" class="text-cyan-400">0</span>
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-cyan-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Column Discovered Facts</span>
+          <span id="wm-facts-count" class="text-slate-400 font-normal">0</span>
         </div>
         <ul id="wm-facts-list" class="space-y-1 text-slate-300 list-disc list-inside">
           <li class="italic text-slate-500">None discovered yet</li>
         </ul>
       </div>
 
-      <!-- Plan Checklist -->
-      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-          <span>Execution Checklist</span>
-          <span id="wm-steps-count" class="text-purple-400">0</span>
-        </div>
-        <div id="wm-steps-list" class="space-y-1.5 text-slate-300">
-          <div class="italic text-slate-500">No active plan steps</div>
-        </div>
-      </div>
-
-      <!-- Modifications -->
-      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
+      <!-- File Mutations -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
           <span>Tracked Modifications</span>
-          <span id="wm-mutations-count" class="text-emerald-400">0</span>
+          <span id="wm-mutations-count" class="text-slate-400 font-normal">0</span>
         </div>
         <div id="wm-mutations-list" class="space-y-1 text-slate-300">
           <div class="italic text-slate-500">Zero file modifications</div>
         </div>
       </div>
 
-      <!-- Verifications -->
-      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-          <span>Docker Sandbox Runs</span>
-          <span id="wm-verifications-count" class="text-blue-400">0</span>
+      <!-- Sandbox Verifications -->
+      <div class="p-3.5 bg-surface-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-blue-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Docker Sandbox Executions</span>
+          <span id="wm-verifications-count" class="text-slate-400 font-normal">0</span>
         </div>
         <div id="wm-verifications-list" class="space-y-1 text-slate-300">
           <div class="italic text-slate-500">No sandbox runs yet</div>
@@ -299,62 +457,792 @@
     </div>
   </div>
 
+  <!-- File Preview Modal -->
+  <div id="file-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+    <div class="bg-surface-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between bg-surface-850 rounded-t-2xl">
+        <div class="flex items-center space-x-2">
+          <i class="fa-regular fa-file-code text-cyan-400 text-sm"></i>
+          <span id="modal-filename" class="font-mono text-xs text-white font-bold"></span>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button id="modal-attach-btn" onclick="attachCurrentModalFile()" class="px-2.5 py-1 rounded bg-cyan-900/60 hover:bg-cyan-800 border border-cyan-600 text-cyan-200 text-xs font-medium transition flex items-center space-x-1">
+            <i class="fa-solid fa-paperclip text-[10px]"></i>
+            <span>Attach to Chat</span>
+          </button>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-base"></i></button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4 bg-surface-950 text-xs font-mono text-slate-300">
+        <pre id="modal-content"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+  <!-- Hidden File Input for Attachments -->
+  <input type="file" id="global-file-input" multiple class="hidden">
+
+  <!-- Core JavaScript Architecture -->
   <script>
-    let pendingApprovalResolve = null;
-    let activeMode = 'agent';
+    // State Store
+    const state = {
+      isSplitView: false,
+      activeColumnId: 'col-1',
+      columns: [
+        {
+          id: 'col-1',
+          name: 'Column 1',
+          mode: 'agent',
+          messages: [],
+          attachments: [],
+          workingMemory: null,
+        }
+      ],
+      workspaceFiles: [],
+      currentModalFile: null,
+      knowledgeBase: { global_facts: [], architecture_notes: [] },
+    };
 
-    function setMode(mode) {
-      activeMode = mode;
-      const askBtn = document.getElementById('mode-ask-btn');
-      const planBtn = document.getElementById('mode-plan-btn');
-      const agentBtn = document.getElementById('mode-agent-btn');
-      const badge = document.getElementById('mode-badge');
-      const input = document.getElementById('task-input');
+    // DOM Utilities
+    function $(id) { return document.getElementById(id); }
 
-      // Reset base classes
-      [askBtn, planBtn, agentBtn].forEach(b => {
-        b.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5';
+    function showToast(message, type = 'info') {
+      const container = $('toast-container');
+      const toast = document.createElement('div');
+      const icons = {
+        success: 'fa-circle-check text-emerald-400',
+        error: 'fa-circle-exclamation text-rose-400',
+        info: 'fa-circle-info text-cyan-400',
+      };
+      toast.className = 'pointer-events-auto bg-surface-900 border border-slate-700/80 text-slate-200 px-3.5 py-2 rounded-xl text-xs shadow-2xl flex items-center space-x-2 transition-all transform duration-200 ease-out translate-y-2 opacity-0';
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i> <span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
       });
 
-      if (mode === 'ask') {
-        askBtn.className = 'px-3 py-1.5 rounded-lg bg-cyan-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center font-mono';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse mr-1.5"></span>Ask Mode (Read-only explanations)';
-        input.placeholder = 'Ask anything about the codebase... (Read-only mode, 0 file modifications)';
-      } else if (mode === 'plan') {
-        planBtn.className = 'px-3 py-1.5 rounded-lg bg-purple-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-purple-950 border border-purple-800 text-purple-400 flex items-center font-mono';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse mr-1.5"></span>Plan Mode (Roadmaps & Checklists)';
-        input.placeholder = 'Describe a feature or refactoring to plan... (Creates roadmap, no code edits)';
-      } else {
-        agentBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center font-mono';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>Agent Mode (Autonomous + Docker Sandbox)';
-        input.placeholder = 'Instruct TORQ CODE to inspect, create, patch, and verify with Docker Sandbox...';
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 2500);
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+      return text.replace(/[&<>"']/g, m => map[m]);
+    }
+
+    // Markdown Parser with Code Block Copy Headers
+    function renderMarkdownWithCodeHeaders(rawMarkdown) {
+      if (!rawMarkdown) return '';
+      let html = marked.parse(rawMarkdown);
+
+      // Transform <pre><code> into styled container with language badge and copy button
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = html;
+
+      tempDiv.querySelectorAll('pre code').forEach((codeBlock) => {
+        const pre = codeBlock.parentElement;
+        const className = codeBlock.className || '';
+        const match = className.match(/language-(\w+)/);
+        const language = match ? match[1] : 'code';
+        const codeText = codeBlock.textContent || '';
+
+        const container = document.createElement('div');
+        container.className = 'code-container';
+
+        const header = document.createElement('div');
+        header.className = 'code-header';
+        header.innerHTML = `
+          <span class="font-bold uppercase tracking-wider text-[10px] text-cyan-400">${language}</span>
+          <button class="code-copy-btn" onclick="copySnippet(this)">
+            <i class="fa-regular fa-copy"></i>
+            <span>Copy</span>
+          </button>
+        `;
+
+        const newPre = document.createElement('pre');
+        const newCode = document.createElement('code');
+        newCode.className = className;
+        newCode.textContent = codeText;
+        newPre.appendChild(newCode);
+
+        container.appendChild(header);
+        container.appendChild(newPre);
+
+        pre.parentNode.replaceChild(container, pre);
+      });
+
+      return tempDiv.innerHTML;
+    }
+
+    // Clipboard Copy Handlers
+    async function copySnippet(button) {
+      const codeContainer = button.closest('.code-container');
+      const code = codeContainer.querySelector('pre code').textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        button.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i><span class="text-emerald-400">Copied!</span>';
+        showToast('Code copied to clipboard', 'success');
+        setTimeout(() => {
+          button.innerHTML = '<i class="fa-regular fa-copy"></i><span>Copy</span>';
+        }, 2000);
+      } catch (err) {
+        showToast('Failed to copy', 'error');
       }
     }
 
-    function toggleMemoryDrawer() {
-      const drawer = document.getElementById('memory-drawer');
+    async function copyCardText(cardElement, button) {
+      const prose = cardElement.querySelector('.prose-torq');
+      const textToCopy = prose ? prose.innerText : cardElement.innerText;
+      try {
+        await navigator.clipboard.writeText(textToCopy);
+        const originalHtml = button.innerHTML;
+        button.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1"></i><span class="text-emerald-400">Copied!</span>';
+        showToast('Response copied to clipboard', 'success');
+        setTimeout(() => {
+          button.innerHTML = originalHtml;
+        }, 2000);
+      } catch (err) {
+        showToast('Failed to copy text', 'error');
+      }
+    }
+
+    // Session / Column Management
+    function renderSessionTabs() {
+      const container = $('session-tabs-container');
+      container.innerHTML = '';
+      
+      state.columns.forEach((col) => {
+        const isActive = col.id === state.activeColumnId;
+        const btn = document.createElement('button');
+        btn.className = `px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition ${
+          isActive 
+            ? 'bg-surface-800 text-cyan-300 border border-cyan-700/60 shadow' 
+            : 'text-slate-400 hover:text-slate-200 hover:bg-surface-800/60'
+        }`;
+        
+        const modeIcons = {
+          ask: '<i class="fa-solid fa-comment-dots text-cyan-400 text-[10px]"></i>',
+          plan: '<i class="fa-solid fa-clipboard-list text-purple-400 text-[10px]"></i>',
+          agent: '<i class="fa-solid fa-robot text-emerald-400 text-[10px]"></i>',
+        };
+
+        btn.innerHTML = `
+          ${modeIcons[col.mode] || modeIcons.agent}
+          <span>${escapeHtml(col.name)}</span>
+          ${state.columns.length > 1 ? `<span onclick="closeColumn('${col.id}', event)" class="hover:text-red-400 ml-1 text-slate-500 font-normal">×</span>` : ''}
+        `;
+        btn.onclick = () => selectActiveColumn(col.id);
+        container.appendChild(btn);
+      });
+    }
+
+    function selectActiveColumn(columnId) {
+      state.activeColumnId = columnId;
+      renderSessionTabs();
+      renderColumnsView();
+      const col = state.columns.find(c => c.id === columnId);
+      if (col && col.workingMemory) {
+        updateMemoryDrawer(col.workingMemory);
+      }
+    }
+
+    function createNewColumn() {
+      const nextNum = state.columns.length + 1;
+      const newId = `col-${Date.now().toString(36)}`;
+      const newCol = {
+        id: newId,
+        name: `Column ${nextNum}`,
+        mode: 'ask',
+        messages: [],
+        attachments: [],
+        workingMemory: null,
+      };
+      state.columns.push(newCol);
+      selectActiveColumn(newId);
+      showToast(`Created ${newCol.name}`, 'info');
+    }
+
+    function closeColumn(columnId, event) {
+      if (event) event.stopPropagation();
+      if (state.columns.length <= 1) return;
+      state.columns = state.columns.filter(c => c.id !== columnId);
+      if (state.activeColumnId === columnId) {
+        state.activeColumnId = state.columns[0].id;
+      }
+      renderSessionTabs();
+      renderColumnsView();
+      showToast('Column closed', 'info');
+    }
+
+    function toggleLayoutView() {
+      state.isSplitView = !state.isSplitView;
+      const btnText = $('view-layout-text');
+      const btnIcon = $('view-layout-icon');
+      if (state.isSplitView) {
+        btnText.textContent = 'Single View';
+        btnIcon.className = 'fa-solid fa-window-maximize text-emerald-400';
+      } else {
+        btnText.textContent = 'Split View';
+        btnIcon.className = 'fa-solid fa-columns text-cyan-400';
+      }
+      renderColumnsView();
+    }
+
+    // Render Columns & Dynamic Viewports
+    function renderColumnsView() {
+      const viewport = $('columns-viewport');
+      viewport.innerHTML = '';
+
+      const visibleColumns = state.isSplitView
+        ? state.columns.slice(0, 2)
+        : state.columns.filter(c => c.id === state.activeColumnId);
+
+      visibleColumns.forEach((col, idx) => {
+        const colDiv = document.createElement('div');
+        colDiv.className = `flex-1 flex flex-col h-full bg-surface-950 overflow-hidden relative ${
+          idx > 0 ? 'border-l border-slate-800/80' : ''
+        }`;
+        colDiv.id = `view-${col.id}`;
+
+        colDiv.innerHTML = `
+          <!-- Column Sub-Header (Mode Selector & Status) -->
+          <div class="h-12 border-b border-slate-800/70 bg-surface-900/40 px-4 flex items-center justify-between shrink-0">
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-slate-300 font-mono">${escapeHtml(col.name)}</span>
+              <!-- Segmented Tri-Mode Toggle -->
+              <div class="flex items-center bg-surface-950 border border-slate-800 rounded-lg p-0.5 text-xs font-semibold">
+                <button id="mode-ask-btn" onclick="setColumnMode('${col.id}', 'ask')" class="px-2.5 py-1 rounded-md text-[11px] transition ${col.mode === 'ask' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                  <i class="fa-solid fa-comment-dots text-cyan-400 mr-1"></i>Ask
+                </button>
+                <button id="mode-plan-btn" onclick="setColumnMode('${col.id}', 'plan')" class="px-2.5 py-1 rounded-md text-[11px] transition ${col.mode === 'plan' ? 'bg-purple-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                  <i class="fa-solid fa-clipboard-list text-purple-400 mr-1"></i>Plan
+                </button>
+                <button id="mode-agent-btn" onclick="setColumnMode('${col.id}', 'agent')" class="px-2.5 py-1 rounded-md text-[11px] transition ${col.mode === 'agent' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                  <i class="fa-solid fa-robot text-emerald-400 mr-1"></i>Agent
+                </button>
+              </div>
+            </div>
+            <div class="text-[11px] font-mono text-slate-400 flex items-center space-x-1.5">
+              <span class="w-2 h-2 rounded-full ${col.mode === 'ask' ? 'bg-cyan-400' : col.mode === 'plan' ? 'bg-purple-400' : 'bg-emerald-400'} animate-pulse"></span>
+              <span class="capitalize text-slate-300">${col.mode} Mode Active</span>
+            </div>
+          </div>
+
+          <!-- Message Stream -->
+          <div id="stream-${col.id}" class="flex-1 overflow-y-auto p-4 space-y-5">
+            <!-- Welcome Card if empty -->
+            ${col.messages.length === 0 ? renderWelcomeCard(col.id) : ''}
+          </div>
+
+          <!-- Attached Files Chips Container -->
+          <div id="attachments-bar-${col.id}" class="px-4 pt-2 flex flex-wrap gap-1.5 bg-surface-900/40 border-t border-slate-800/40 ${col.attachments.length === 0 ? 'hidden' : ''}">
+            <!-- Injected by updateAttachmentBar() -->
+          </div>
+
+          <!-- Bottom Prompt Input Area -->
+          <div class="p-3 bg-surface-900/80 border-t border-slate-800/80 backdrop-blur-sm shrink-0">
+            <div class="flex items-end space-x-2">
+              <div class="flex-1 bg-surface-950 rounded-xl border border-slate-800/90 focus-within:border-cyan-500 transition px-3 py-2 shadow-inner">
+                <textarea 
+                  id="input-${col.id}" 
+                  rows="1" 
+                  placeholder="${getInputPlaceholder(col.mode)}" 
+                  class="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 focus:outline-none resize-none max-h-32"
+                ></textarea>
+              </div>
+
+              <!-- Attach File Button -->
+              <button onclick="triggerFileAttachment('${col.id}')" title="Attach file to this prompt" class="h-9 w-9 rounded-xl bg-surface-800 hover:bg-surface-700 text-slate-400 hover:text-cyan-400 flex items-center justify-center transition shrink-0 border border-slate-700/60">
+                <i class="fa-solid fa-paperclip text-sm"></i>
+              </button>
+
+              <!-- Send Action Button -->
+              <button id="send-btn-${col.id}" onclick="submitTaskForColumn('${col.id}')" class="h-9 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-500 hover:from-cyan-500 hover:to-emerald-400 font-semibold text-white text-xs flex items-center justify-center shadow-lg shadow-cyan-900/30 transition shrink-0">
+                <span id="btn-text-${col.id}"><i class="fa-solid fa-paper-plane mr-1.5 text-xs"></i>Send</span>
+                <span id="btn-spinner-${col.id}" class="hidden"><i class="fa-solid fa-circle-notch fa-spin text-xs"></i></span>
+              </button>
+            </div>
+          </div>
+        `;
+
+        viewport.appendChild(colDiv);
+
+        // Bind input textarea events
+        const textarea = $(`input-${col.id}`);
+        textarea.addEventListener('input', () => {
+          textarea.style.height = 'auto';
+          textarea.style.height = Math.min(textarea.scrollHeight, 128) + 'px';
+        });
+        textarea.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            submitTaskForColumn(col.id);
+          }
+        });
+
+        // Setup Drag & Drop onto this column
+        setupDragAndDrop(colDiv, col.id);
+
+        // Re-render existing messages
+        col.messages.forEach(msg => {
+          if (msg.role === 'user') {
+            appendUserMessageToDom(col.id, msg.text, msg.attachments);
+          } else {
+            appendAgentCardToDom(col.id, msg.response);
+          }
+        });
+
+        // Update attachment bar
+        updateAttachmentBar(col.id);
+      });
+    }
+
+    function renderWelcomeCard(colId) {
+      return `
+        <div id="welcome-card-${colId}" class="bg-surface-900/60 p-5 rounded-2xl border border-slate-800/80 shadow-xl max-w-2xl mx-auto my-6">
+          <div class="flex items-start space-x-3.5">
+            <div class="w-10 h-10 rounded-xl bg-cyan-950/80 border border-cyan-700/60 flex items-center justify-center text-cyan-400 text-lg shrink-0">
+              <i class="fa-solid fa-robot"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-white">TORQ CODE Studio</h2>
+              <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+                Autonomous, zero-additional-cost local AI coding agent. Read-only codebase insights in Ask, execution roadmaps in Plan, and Docker-isolated code synthesis in Agent.
+              </p>
+              <div class="mt-3.5 flex flex-wrap gap-1.5 text-xs">
+                <button onclick="setPromptForColumn('${colId}', 'Explain the purpose and architecture of app.py')" class="bg-surface-800/80 hover:bg-cyan-950 hover:text-cyan-300 hover:border-cyan-700 border border-slate-700/80 px-2.5 py-1 rounded-lg text-slate-300 text-[11px] transition">
+                  <i class="fa-solid fa-magnifying-glass mr-1 text-cyan-400"></i> Explain app.py
+                </button>
+                <button onclick="setPromptForColumn('${colId}', 'Plan an implementation for a sample LLM chatbot demo')" class="bg-surface-800/80 hover:bg-purple-950 hover:text-purple-300 hover:border-purple-700 border border-slate-700/80 px-2.5 py-1 rounded-lg text-slate-300 text-[11px] transition">
+                  <i class="fa-solid fa-clipboard-list mr-1 text-purple-400"></i> Plan Chatbot
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function getInputPlaceholder(mode) {
+      if (mode === 'ask') return 'Ask anything about the codebase... (Read-only, 0 code mutations)';
+      if (mode === 'plan') return 'Describe a feature or refactoring to plan... (Creates roadmap & checklist)';
+      return 'Instruct TORQ CODE to inspect, create, patch, and verify in Docker Sandbox...';
+    }
+
+    function setColumnMode(colId, mode) {
+      const col = state.columns.find(c => c.id === colId);
+      if (!col) return;
+      col.mode = mode;
+      renderColumnsView();
+      renderSessionTabs();
+    }
+
+    function setPromptForColumn(colId, text) {
+      const textarea = $(`input-${colId}`);
+      if (textarea) {
+        textarea.value = text;
+        textarea.focus();
+      }
+    }
+
+    function clearCurrentColumnChat() {
+      const col = state.columns.find(c => c.id === state.activeColumnId);
+      if (!col) return;
+      col.messages = [];
+      col.attachments = [];
+      renderColumnsView();
+      showToast('Chat cleared', 'info');
+    }
+
+    // Attachment Management
+    function triggerFileAttachment(colId) {
+      const input = $('global-file-input');
+      input.onchange = async (e) => {
+        const files = Array.from(e.target.files);
+        for (const f of files) {
+          const text = await f.text();
+          addAttachmentToColumn(colId, {
+            name: f.name,
+            size: f.size,
+            path: null,
+            content: text,
+          });
+        }
+        input.value = '';
+      };
+      input.click();
+    }
+
+    function addAttachmentToColumn(colId, attachment) {
+      const col = state.columns.find(c => c.id === colId);
+      if (!col) return;
+      col.attachments.push(attachment);
+      updateAttachmentBar(colId);
+      showToast(`Attached ${attachment.name}`, 'info');
+    }
+
+    function removeAttachmentFromColumn(colId, index) {
+      const col = state.columns.find(c => c.id === colId);
+      if (!col) return;
+      col.attachments.splice(index, 1);
+      updateAttachmentBar(colId);
+    }
+
+    function updateAttachmentBar(colId) {
+      const bar = $(`attachments-bar-${colId}`);
+      if (!bar) return;
+      const col = state.columns.find(c => c.id === colId);
+      if (!col || col.attachments.length === 0) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+      }
+      bar.classList.remove('hidden');
+      bar.innerHTML = col.attachments.map((a, i) => `
+        <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-surface-800 border border-slate-700 text-xs text-slate-200">
+          <i class="fa-regular fa-file-lines text-cyan-400 text-[10px]"></i>
+          <span class="font-mono text-[11px] font-medium">${escapeHtml(a.name)}</span>
+          <button onclick="removeAttachmentFromColumn('${colId}', ${i})" class="hover:text-red-400 ml-1 text-slate-400">×</button>
+        </span>
+      `).join('');
+    }
+
+    function setupDragAndDrop(element, colId) {
+      ['dragenter', 'dragover'].forEach(name => {
+        element.addEventListener(name, (e) => {
+          e.preventDefault();
+          element.classList.add('drag-over-active');
+        }, false);
+      });
+      ['dragleave', 'drop'].forEach(name => {
+        element.addEventListener(name, (e) => {
+          e.preventDefault();
+          element.classList.remove('drag-over-active');
+        }, false);
+      });
+      element.addEventListener('drop', async (e) => {
+        const files = Array.from(e.dataTransfer.files);
+        for (const f of files) {
+          const text = await f.text();
+          addAttachmentToColumn(colId, {
+            name: f.name,
+            size: f.size,
+            path: null,
+            content: text,
+          });
+        }
+      });
+    }
+
+    // Message Rendering into DOM
+    function appendUserMessageToDom(colId, text, attachments = []) {
+      const stream = $(`stream-${colId}`);
+      if (!stream) return;
+      const welcome = $(`welcome-card-${colId}`);
+      if (welcome) welcome.remove();
+
+      let attachmentsHtml = '';
+      if (attachments && attachments.length > 0) {
+        attachmentsHtml = `
+          <div class="mb-2 flex flex-wrap gap-1.5">
+            ${attachments.map(a => `
+              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-800/80 text-[10px] text-cyan-300 font-mono">
+                <i class="fa-solid fa-paperclip text-[9px]"></i>
+                <span>${escapeHtml(a.name)}</span>
+              </span>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      const div = document.createElement('div');
+      div.className = 'flex justify-end';
+      div.innerHTML = `
+        <div class="bg-surface-850 border border-cyan-900/60 text-slate-100 rounded-2xl rounded-tr-none px-4 py-3 max-w-xl text-xs shadow-md">
+          <div class="text-[9px] text-cyan-400 font-mono mb-1 uppercase font-bold tracking-wider">You</div>
+          ${attachmentsHtml}
+          <div class="whitespace-pre-wrap leading-relaxed">${escapeHtml(text)}</div>
+        </div>
+      `;
+      stream.appendChild(div);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function appendAgentCardToDom(colId, response) {
+      const stream = $(`stream-${colId}`);
+      if (!stream) return;
+      const welcome = $(`welcome-card-${colId}`);
+      if (welcome) welcome.remove();
+
+      const col = state.columns.find(c => c.id === colId);
+      if (response.working_memory && col) {
+        col.workingMemory = response.working_memory;
+        if (state.activeColumnId === colId) {
+          updateMemoryDrawer(response.working_memory);
+        }
+      }
+
+      // Collapsible Tool Calls Accordion
+      let toolCallsHtml = '';
+      if (response.events) {
+        const toolEvents = response.events.filter(ev => ev.event_type === 'tool_called');
+        if (toolEvents.length > 0) {
+          toolCallsHtml = `
+            <details class="tool-accordion">
+              <summary class="tool-summary">
+                <span class="flex items-center text-cyan-400 font-semibold">
+                  <i class="fa-solid fa-terminal mr-2 text-[10px]"></i>
+                  <span>${toolEvents.length} Tool Execution${toolEvents.length > 1 ? 's' : ''}</span>
+                </span>
+                <span class="text-[10px] text-slate-500 font-sans">Click to inspect</span>
+              </summary>
+              <div class="p-2.5 pt-1 space-y-1.5 border-t border-slate-800/60 bg-surface-950/50">
+                ${toolEvents.map(ev => `
+                  <div class="p-2 rounded bg-surface-900/80 border border-slate-800/80 text-[11px] font-mono">
+                    <div class="text-cyan-300 font-semibold mb-0.5"><i class="fa-solid fa-chevron-right text-[9px] mr-1 text-slate-500"></i>${ev.data.tool}</div>
+                    <div class="text-slate-400 text-[10px] truncate">Args: ${JSON.stringify(ev.data.arguments)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          `;
+        }
+      }
+
+      // Files Modified Section
+      let changesHtml = '';
+      if (response.changed_files && response.changed_files.length > 0) {
+        changesHtml = `
+          <div class="mt-2.5 p-2.5 bg-emerald-950/40 border border-emerald-800/70 rounded-xl text-xs font-mono">
+            <div class="text-emerald-400 font-semibold mb-1 flex items-center">
+              <i class="fa-solid fa-file-circle-check mr-1.5 text-xs"></i> Files Modified:
+            </div>
+            ${response.changed_files.map(f => `<div class="text-slate-300 pl-2"> • <span class="text-white">${f.path}</span> <span class="text-emerald-400 text-[10px]">(${f.change_type})</span></div>`).join('')}
+          </div>
+        `;
+      }
+
+      // Plan Mode Call-To-Action Card
+      let planActionHtml = '';
+      if (response.mode === 'plan') {
+        planActionHtml = `
+          <div class="mt-4 pt-3 border-t border-purple-900/60 flex items-center justify-between bg-purple-950/30 -mx-4 -mb-4 p-3.5 rounded-b-2xl">
+            <div class="text-xs text-purple-200 font-medium">Ready to execute this plan in Agent Mode?</div>
+            <button onclick="executePlanInColumn('${colId}')" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-emerald-600 hover:from-purple-500 hover:to-emerald-500 text-white font-semibold text-xs shadow-lg shadow-purple-900/40 transition flex items-center space-x-1.5">
+              <i class="fa-solid fa-play text-[10px]"></i>
+              <span>Execute Plan in Agent Mode</span>
+            </button>
+          </div>
+        `;
+      }
+
+      const modeColors = {
+        ask: 'bg-cyan-950/90 text-cyan-300 border-cyan-800/80',
+        plan: 'bg-purple-950/90 text-purple-300 border-purple-800/80',
+        agent: 'bg-emerald-950/90 text-emerald-300 border-emerald-800/80',
+      };
+      const badgeStyle = modeColors[response.mode] || 'bg-slate-800 text-slate-300 border-slate-700';
+
+      const card = document.createElement('div');
+      card.className = 'flex justify-start w-full';
+      card.innerHTML = `
+        <div class="bg-surface-900 border border-slate-800/90 text-slate-200 rounded-2xl rounded-tl-none p-4 max-w-3xl text-xs shadow-xl w-full">
+          <!-- Card Header Bar -->
+          <div class="flex items-center justify-between border-b border-slate-800/80 pb-2 mb-3">
+            <div class="flex items-center space-x-2">
+              <span class="flex items-center text-xs font-semibold text-cyan-400">
+                <i class="fa-solid fa-microchip mr-1.5"></i> TORQ CODE (${response.active_model || 'Local'})
+              </span>
+              <span class="text-[9px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${badgeStyle}">
+                ${response.mode || 'agent'}
+              </span>
+            </div>
+            
+            <div class="flex items-center space-x-2">
+              <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-surface-950 border border-slate-800 text-slate-400">${response.phase || 'completed'}</span>
+              <!-- Copy Whole Reply Button -->
+              <button onclick="copyCardText(this.closest('.bg-surface-900'), this)" title="Copy entire reply" class="text-slate-400 hover:text-cyan-400 p-1 px-2 rounded hover:bg-surface-800 transition flex items-center text-[10px] font-mono">
+                <i class="fa-regular fa-copy mr-1 text-[10px]"></i> Copy
+              </button>
+            </div>
+          </div>
+
+          ${toolCallsHtml}
+          ${changesHtml}
+
+          <!-- Formatted Markdown Output -->
+          <div class="prose-torq mt-3">
+            ${renderMarkdownWithCodeHeaders(response.final_report || 'Task complete.')}
+          </div>
+
+          ${planActionHtml}
+        </div>
+      `;
+
+      stream.appendChild(card);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    // Task Execution Submitter
+    async function submitTaskForColumn(colId) {
+      const col = state.columns.find(c => c.id === colId);
+      if (!col) return;
+      const input = $(`input-${colId}`);
+      const task = input.value.trim();
+      if (!task && col.attachments.length === 0) return;
+
+      const currentAttachments = [...col.attachments];
+      input.value = '';
+      input.style.height = 'auto';
+      col.attachments = [];
+      updateAttachmentBar(colId);
+
+      // Record in memory
+      col.messages.push({ role: 'user', text: task, attachments: currentAttachments });
+      appendUserMessageToDom(colId, task, currentAttachments);
+
+      const sendBtn = $(`send-btn-${colId}`);
+      const btnText = $(`btn-text-${colId}`);
+      const btnSpinner = $(`btn-spinner-${colId}`);
+      sendBtn.disabled = true;
+      btnText.classList.add('hidden');
+      btnSpinner.classList.remove('hidden');
+
+      const offline = $('offline-toggle').checked;
+
+      const startTime = performance.now();
+      try {
+        const payload = {
+          session_id: colId,
+          task: task,
+          mode: col.mode,
+          offline: offline,
+          attached_files: currentAttachments,
+        };
+
+        const res = await fetch('/api/task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await res.json();
+        const latency = Math.round(performance.now() - startTime);
+        $('cascade-speed').textContent = `${latency}ms latency`;
+
+        col.messages.push({ role: 'agent', response: data });
+        appendAgentCardToDom(colId, data);
+        fetchFiles();
+        fetchKnowledge();
+      } catch (err) {
+        console.error('Task execution error', err);
+        showToast('Execution error: ' + err.message, 'error');
+      } finally {
+        sendBtn.disabled = false;
+        btnText.classList.remove('hidden');
+        btnSpinner.classList.add('hidden');
+      }
+    }
+
+    function executePlanInColumn(colId) {
+      setColumnMode(colId, 'agent');
+      const input = $(`input-${colId}`);
+      if (input) {
+        input.value = 'Execute the approved implementation plan.';
+        submitTaskForColumn(colId);
+      }
+    }
+
+    // Common Knowledge Base Drawer & API
+    function toggleKnowledgeDrawer() {
+      const drawer = $('knowledge-drawer');
       drawer.classList.toggle('hidden');
+      if (!drawer.classList.contains('hidden')) {
+        fetchKnowledge();
+      }
+    }
+
+    async function fetchKnowledge() {
+      try {
+        const res = await fetch('/api/knowledge');
+        const data = await res.json();
+        state.knowledgeBase = data;
+        
+        $('kb-badge-count').textContent = (data.global_facts || []).length;
+        $('kb-facts-counter').textContent = `${(data.global_facts || []).length} facts`;
+        $('kb-notes-counter').textContent = `${(data.architecture_notes || []).length} notes`;
+
+        const factsList = $('kb-facts-list');
+        if (data.global_facts && data.global_facts.length > 0) {
+          factsList.innerHTML = data.global_facts.map(f => `<li class="leading-relaxed">${escapeHtml(f)}</li>`).join('');
+        } else {
+          factsList.innerHTML = '<li class="italic text-slate-500">No facts captured yet</li>';
+        }
+
+        const notesList = $('kb-notes-list');
+        if (data.architecture_notes && data.architecture_notes.length > 0) {
+          notesList.innerHTML = data.architecture_notes.map(n => `<li class="leading-relaxed">${escapeHtml(n)}</li>`).join('');
+        } else {
+          notesList.innerHTML = '<li class="italic text-slate-500">No architecture notes yet</li>';
+        }
+      } catch (err) {
+        console.error('Failed to fetch knowledge base', err);
+      }
+    }
+
+    async function addManualKnowledge(type) {
+      const input = $('kb-manual-input');
+      const val = input.value.trim();
+      if (!val) return;
+      input.value = '';
+
+      const payload = type === 'fact' ? { fact: val } : { note: val };
+      try {
+        await fetch('/api/knowledge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        showToast(`Added knowledge ${type}`, 'success');
+        fetchKnowledge();
+      } catch (err) {
+        showToast('Failed to save knowledge', 'error');
+      }
+    }
+
+    // Working Memory Drawer
+    function toggleMemoryDrawer() {
+      const drawer = $('memory-drawer');
+      drawer.classList.toggle('hidden');
+      const col = state.columns.find(c => c.id === state.activeColumnId);
+      if (col && col.workingMemory) {
+        updateMemoryDrawer(col.workingMemory);
+      }
     }
 
     function updateMemoryDrawer(wm) {
       if (!wm) return;
-      document.getElementById('wm-goal').textContent = wm.task_goal || 'N/A';
+      $('wm-goal').textContent = wm.task_goal || 'No active task';
       
       // Facts
-      const factsList = document.getElementById('wm-facts-list');
-      document.getElementById('wm-facts-count').textContent = (wm.workspace_facts || []).length;
+      const factsList = $('wm-facts-list');
+      $('wm-facts-count').textContent = (wm.workspace_facts || []).length;
       if (wm.workspace_facts && wm.workspace_facts.length > 0) {
         factsList.innerHTML = wm.workspace_facts.map(f => `<li>${escapeHtml(f)}</li>`).join('');
       } else {
         factsList.innerHTML = '<li class="italic text-slate-500">None discovered yet</li>';
       }
-      
+
       // Steps
-      const stepsList = document.getElementById('wm-steps-list');
-      document.getElementById('wm-steps-count').textContent = (wm.plan_steps || []).length;
+      const stepsList = $('wm-steps-list');
+      $('wm-steps-count').textContent = (wm.plan_steps || []).length;
       if (wm.plan_steps && wm.plan_steps.length > 0) {
         stepsList.innerHTML = wm.plan_steps.map(s => {
           const isDone = s.status === 'done';
@@ -364,12 +1252,12 @@
           </div>`;
         }).join('');
       } else {
-        stepsList.innerHTML = '<div class="italic text-slate-500">No active plan steps</div>';
+        stepsList.innerHTML = '<div class="italic text-slate-500">No active plan checklist</div>';
       }
 
       // Mutations
-      const mutList = document.getElementById('wm-mutations-list');
-      document.getElementById('wm-mutations-count').textContent = (wm.mutations || []).length;
+      const mutList = $('wm-mutations-list');
+      $('wm-mutations-count').textContent = (wm.mutations || []).length;
       if (wm.mutations && wm.mutations.length > 0) {
         mutList.innerHTML = wm.mutations.map(m => `<div class="truncate">• <span class="text-cyan-400">${m.path}</span>: ${escapeHtml(m.summary)}</div>`).join('');
       } else {
@@ -377,54 +1265,29 @@
       }
 
       // Verifications
-      const verList = document.getElementById('wm-verifications-list');
-      document.getElementById('wm-verifications-count').textContent = (wm.verifications || []).length;
+      const verList = $('wm-verifications-list');
+      $('wm-verifications-count').textContent = (wm.verifications || []).length;
       if (wm.verifications && wm.verifications.length > 0) {
-        verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
+        verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
       } else {
         verList.innerHTML = '<div class="italic text-slate-500">No sandbox runs yet</div>';
       }
     }
 
-    function executePlan(task) {
-      setMode('agent');
-      taskInput.value = `Execute the approved implementation plan: ${task}`;
-      submitTask();
-    }
-
-    // Auto-resize textarea
-    const taskInput = document.getElementById('task-input');
-    taskInput.addEventListener('input', () => {
-      taskInput.style.height = 'auto';
-      taskInput.style.height = Math.min(taskInput.scrollHeight, 128) + 'px';
-    });
-
-    taskInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        submitTask();
-      }
-    });
-
-    function setPrompt(text) {
-      taskInput.value = text;
-      taskInput.focus();
-    }
-
+    // System Status & File Explorer
     async function fetchStatus() {
       try {
         const res = await fetch('/api/status');
         const data = await res.json();
-        document.getElementById('workspace-path').textContent = data.workspace_root;
+        $('workspace-path').textContent = data.workspace_root;
         
-        // Update provider pills
-        document.getElementById('status-gemini').textContent = data.providers.gemini ? 'Ready' : 'Not Set';
-        document.getElementById('status-gemini').className = data.providers.gemini ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
+        $('status-gemini').textContent = data.providers.gemini ? 'Ready' : 'Not Set';
+        $('status-gemini').className = data.providers.gemini ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
         
-        document.getElementById('status-groq').textContent = data.providers.groq ? 'Ready' : 'Not Set';
-        document.getElementById('status-groq').className = data.providers.groq ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
+        $('status-groq').textContent = data.providers.groq ? 'Ready' : 'Not Set';
+        $('status-groq').className = data.providers.groq ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
         
-        document.getElementById('status-ollama').textContent = data.providers.ollama ? 'Ready' : 'Unavailable';
+        $('status-ollama').textContent = data.providers.ollama ? 'Ready' : 'Unavailable';
       } catch (err) {
         console.error('Failed to fetch status', err);
       }
@@ -434,21 +1297,28 @@
       try {
         const res = await fetch('/api/workspace');
         const data = await res.json();
-        const container = document.getElementById('file-list');
+        state.workspaceFiles = data.files || [];
+        const container = $('file-list');
         container.innerHTML = '';
-        if (!data.files || data.files.length === 0) {
+        if (state.workspaceFiles.length === 0) {
           container.innerHTML = '<div class="text-slate-500 italic p-1">No files in workspace</div>';
           return;
         }
-        data.files.forEach(f => {
+
+        state.workspaceFiles.forEach(f => {
           const item = document.createElement('div');
-          item.className = 'flex items-center justify-between p-1.5 rounded hover:bg-slate-800/60 cursor-pointer text-slate-300 transition';
+          item.className = 'flex items-center justify-between p-1.5 px-2 rounded-lg hover:bg-surface-800 cursor-pointer text-slate-300 transition group';
           const isDir = f.endsWith('/');
           item.innerHTML = `
             <span class="truncate flex items-center">
               <i class="fa-regular ${isDir ? 'fa-folder text-amber-400' : 'fa-file-code text-cyan-400'} mr-2 text-[11px]"></i>
               ${f}
             </span>
+            ${!isDir ? `
+              <div class="hidden group-hover:flex items-center space-x-1">
+                <button onclick="quickAttachWorkspaceFile('${f}', event)" title="Attach file to chat" class="text-slate-400 hover:text-cyan-400 p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
+              </div>
+            ` : ''}
           `;
           if (!isDir) {
             item.onclick = () => previewFile(f);
@@ -465,168 +1335,56 @@
         const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
         const data = await res.json();
         if (data.content !== undefined) {
-          document.getElementById('modal-filename').textContent = path;
-          document.getElementById('modal-content').textContent = data.content;
-          document.getElementById('file-modal').classList.remove('hidden');
+          state.currentModalFile = { name: path, path: path, content: data.content };
+          $('modal-filename').textContent = path;
+          $('modal-content').textContent = data.content;
+          $('file-modal').classList.remove('hidden');
         }
       } catch (err) {
-        console.error('Failed to preview file', err);
+        showToast('Failed to preview file', 'error');
       }
     }
 
     function closeModal() {
-      document.getElementById('file-modal').classList.add('hidden');
+      $('file-modal').classList.add('hidden');
+      state.currentModalFile = null;
     }
 
-    function clearChat() {
-      const stream = document.getElementById('chat-stream');
-      stream.innerHTML = '';
-      stream.appendChild(document.getElementById('welcome-card'));
+    function attachCurrentModalFile() {
+      if (!state.currentModalFile) return;
+      addAttachmentToColumn(state.activeColumnId, {
+        name: state.currentModalFile.name,
+        path: state.currentModalFile.path,
+        content: state.currentModalFile.content,
+        size: state.currentModalFile.content.length,
+      });
+      closeModal();
     }
 
-    function appendUserMessage(text) {
-      const stream = document.getElementById('chat-stream');
-      const div = document.createElement('div');
-      div.className = 'flex justify-end';
-      div.innerHTML = `
-        <div class="bg-cyan-900/60 border border-cyan-700/80 text-white rounded-2xl rounded-tr-none px-4 py-3 max-w-2xl text-sm shadow-md">
-          <div class="text-[10px] text-cyan-300 font-mono mb-1 uppercase font-semibold">You</div>
-          <div class="whitespace-pre-wrap">${escapeHtml(text)}</div>
-        </div>
-      `;
-      stream.appendChild(div);
-      stream.scrollTop = stream.scrollHeight;
-    }
-
-    function appendAgentCard(response) {
-      const stream = document.getElementById('chat-stream');
-      const div = document.createElement('div');
-      div.className = 'flex justify-start';
-
-      if (response.working_memory) {
-        updateMemoryDrawer(response.working_memory);
-      }
-
-      let toolCallsHtml = '';
-      if (response.events) {
-        response.events.forEach(ev => {
-          if (ev.event_type === 'tool_called') {
-            toolCallsHtml += `
-              <div class="mt-2 bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 text-xs font-mono">
-                <div class="flex items-center text-cyan-400 mb-1 font-semibold">
-                  <i class="fa-solid fa-terminal mr-1.5 text-[10px]"></i> Tool: ${ev.data.tool}
-                </div>
-                <div class="text-slate-400 text-[11px] truncate">Args: ${JSON.stringify(ev.data.arguments)}</div>
-              </div>
-            `;
-          }
-        });
-      }
-
-      let changesHtml = '';
-      if (response.changed_files && response.changed_files.length > 0) {
-        changesHtml = `
-          <div class="mt-3 p-2 bg-emerald-950/40 border border-emerald-800/80 rounded-lg text-xs font-mono">
-            <div class="text-emerald-400 font-semibold mb-1"><i class="fa-solid fa-file-circle-check mr-1.5"></i> Files Modified:</div>
-            ${response.changed_files.map(f => `<div class="text-slate-300"> • ${f.path} (${f.change_type})</div>`).join('')}
-          </div>
-        `;
-      }
-
-      let planActionHtml = '';
-      if (response.mode === 'plan') {
-        planActionHtml = `
-          <div class="mt-4 pt-3 border-t border-purple-900/60 flex items-center justify-between bg-purple-950/30 -mx-4 -mb-4 p-4 rounded-b-2xl">
-            <span class="text-xs text-purple-300 font-medium">Ready to execute this plan?</span>
-            <button onclick="executePlan('${encodeURIComponent(taskInput.dataset.lastTask || '')}')" class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-emerald-600 hover:from-purple-500 hover:to-emerald-500 text-white font-semibold text-xs shadow-lg shadow-purple-900/40 transition flex items-center">
-              <i class="fa-solid fa-play mr-2"></i> Execute Plan in Agent Mode
-            </button>
-          </div>
-        `;
-      }
-
-      const modeColors = {
-        'ask': 'bg-cyan-950 text-cyan-300 border-cyan-800',
-        'plan': 'bg-purple-950 text-purple-300 border-purple-800',
-        'agent': 'bg-emerald-950 text-emerald-300 border-emerald-800',
-      };
-      const modeBadgeClass = modeColors[response.mode] || 'bg-slate-800 text-slate-300 border-slate-700';
-
-      div.innerHTML = `
-        <div class="bg-dark-900 border border-slate-800 text-slate-200 rounded-2xl rounded-tl-none p-4 max-w-3xl text-sm shadow-lg w-full">
-          <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-3">
-            <div class="flex items-center space-x-2">
-              <span class="flex items-center text-xs font-semibold text-cyan-400">
-                <i class="fa-solid fa-microchip mr-1.5"></i> TORQ CODE (${response.active_model || 'Local'})
-              </span>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${modeBadgeClass}">
-                ${response.mode || 'agent'}
-              </span>
-            </div>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">${response.phase || 'completed'}</span>
-          </div>
-          ${toolCallsHtml}
-          ${changesHtml}
-          <div class="mt-3 prose prose-invert max-w-none text-slate-200 text-sm">
-            ${marked.parse(response.final_report || 'Task complete.')}
-          </div>
-          ${planActionHtml}
-        </div>
-      `;
-      stream.appendChild(div);
-      stream.scrollTop = stream.scrollHeight;
-    }
-
-    async function submitTask() {
-      const task = taskInput.value.trim();
-      if (!task) return;
-
-      taskInput.dataset.lastTask = task;
-      taskInput.value = '';
-      taskInput.style.height = 'auto';
-
-      appendUserMessage(task);
-
-      const sendBtn = document.getElementById('send-btn');
-      const btnText = document.getElementById('btn-text');
-      const btnSpinner = document.getElementById('btn-spinner');
-      sendBtn.disabled = true;
-      btnText.classList.add('hidden');
-      btnSpinner.classList.remove('hidden');
-
-      const offline = document.getElementById('offline-toggle').checked;
-
+    async function quickAttachWorkspaceFile(path, event) {
+      if (event) event.stopPropagation();
       try {
-        const res = await fetch('/api/task', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ task: task, mode: activeMode, offline: offline }),
-        });
+        const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
         const data = await res.json();
-        appendAgentCard(data);
-        fetchFiles();
+        if (data.content !== undefined) {
+          addAttachmentToColumn(state.activeColumnId, {
+            name: path,
+            path: path,
+            content: data.content,
+            size: data.content.length,
+          });
+        }
       } catch (err) {
-        console.error('Task execution error', err);
-        const stream = document.getElementById('chat-stream');
-        const errDiv = document.createElement('div');
-        errDiv.className = 'p-3 bg-red-950/80 border border-red-800 text-red-200 text-xs rounded-xl';
-        errDiv.textContent = 'Execution Error: ' + err.message;
-        stream.appendChild(errDiv);
-      } finally {
-        sendBtn.disabled = false;
-        btnText.classList.remove('hidden');
-        btnSpinner.classList.add('hidden');
+        showToast('Failed to attach workspace file', 'error');
       }
     }
 
-    function escapeHtml(text) {
-      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-      return text.replace(/[&<>"']/g, m => map[m]);
-    }
-
-    // Initialize on load
+    // App Initialization
+    renderSessionTabs();
+    renderColumnsView();
     fetchStatus();
     fetchFiles();
+    fetchKnowledge();
   </script>
 </body>
 </html>

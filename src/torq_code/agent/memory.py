@@ -59,6 +59,60 @@ class VerificationEntry(BaseModel):
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class CommonKnowledgeBase(BaseModel):
+    """Global, workspace-wide shared knowledge base across all chat sessions.
+    
+    Aggregates architectural insights, repository conventions, discovered facts,
+    and notes discovered across any chat column or agent iteration.
+    """
+
+    project_name: str = "TORQ Workspace"
+    global_facts: list[str] = Field(default_factory=list)
+    architecture_notes: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    last_updated: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def add_global_fact(self, fact: str) -> None:
+        """Add a persistent workspace fact."""
+        clean = fact.strip()
+        if clean and clean not in self.global_facts:
+            self.global_facts.append(clean)
+            self.last_updated = datetime.now(timezone.utc)
+
+    def add_architecture_note(self, note: str) -> None:
+        """Add a global architecture observation or guideline."""
+        clean = note.strip()
+        if clean and clean not in self.architecture_notes:
+            self.architecture_notes.append(clean)
+            self.last_updated = datetime.now(timezone.utc)
+
+    def sync_with_memory(self, wm: WorkingMemory) -> None:
+        """Harvest facts and decisions from a session working memory."""
+        for fact in wm.workspace_facts:
+            self.add_global_fact(fact)
+        for dec in wm.decisions:
+            self.add_architecture_note(dec)
+
+    def to_markdown_context(self) -> str:
+        """Render a compact knowledge base block for agent prompt injection."""
+        if not self.global_facts and not self.architecture_notes:
+            return ""
+        lines = [
+            "<COMMON_KNOWLEDGE_BASE>",
+            f"- **Repository Context:** {self.project_name}",
+        ]
+        if self.global_facts:
+            lines.append("- **Global Workspace Knowledge:**")
+            for f in self.global_facts[-8:]:
+                lines.append(f"  * {f}")
+        if self.architecture_notes:
+            lines.append("- **Architecture Notes & Guidelines:**")
+            for n in self.architecture_notes[-5:]:
+                lines.append(f"  * {n}")
+        lines.append("</COMMON_KNOWLEDGE_BASE>")
+        return "\n".join(lines)
+
+
 class WorkingMemory(BaseModel):
     """Canonical, provider-neutral working memory for agent execution.
 

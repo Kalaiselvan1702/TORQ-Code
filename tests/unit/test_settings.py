@@ -11,38 +11,38 @@ class TestSettingsDefaults:
     """Test default settings values."""
 
     def test_default_provider_order(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.model_provider_order == [
             ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA
         ]
 
     def test_default_gemini_model(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.gemini_model == "gemini-3.8-flash"
 
     def test_default_thinking_level(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.gemini_thinking_level == ThinkingLevel.MEDIUM
 
     def test_default_groq_model(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.groq_model == "openai/gpt-oss-120b"
 
     def test_default_ollama_model(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.ollama_model == "qwen2.5-coder:7b"
 
     def test_default_ollama_url(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.ollama_base_url == "http://localhost:11434"
 
     def test_default_iteration_limits(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.max_agent_iterations == 10
         assert settings.max_repair_attempts == 3
 
     def test_cloud_defaults_disabled(self):
-        settings = Settings()
+        settings = Settings(_env_file=None)
         assert settings.allow_cloud_inference is False
         assert settings.allow_cloud_code_context is False
         assert settings.allow_paid_providers is False
