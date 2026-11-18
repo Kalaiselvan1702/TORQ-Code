@@ -618,16 +618,6 @@
         btnSpinner.classList.add('hidden');
       }
     }
-        const errDiv = document.createElement('div');
-        errDiv.className = 'p-3 bg-red-950/80 border border-red-800 text-red-200 text-xs rounded-xl';
-        errDiv.textContent = 'Execution Error: ' + err.message;
-        stream.appendChild(errDiv);
-      } finally {
-        sendBtn.disabled = false;
-        btnText.classList.remove('hidden');
-        btnSpinner.classList.add('hidden');
-      }
-    }
 
     function escapeHtml(text) {
       const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };

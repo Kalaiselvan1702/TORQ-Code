@@ -31,13 +31,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     settings = settings or Settings()
     ws_root = str(Path(workspace_root).resolve())
 
-    html_path = Path(__file__).parent / "index.html"
-    index_html = html_path.read_text(encoding="utf-8") if html_path.exists() else "<h1>TORQ CODE</h1>"
-
     @app.get("/", response_class=HTMLResponse)
     async def get_index() -> str:
         """Serve the dashboard web UI."""
-        return index_html
+        html_file = Path(__file__).parent / "index.html"
+        return html_file.read_text(encoding="utf-8") if html_file.exists() else "<h1>TORQ CODE</h1>"
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
