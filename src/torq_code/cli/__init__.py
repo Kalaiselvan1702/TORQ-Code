@@ -368,5 +368,40 @@ def init(
     console.print(f"{ICON_OK} Initialization complete. Run [bold]torq doctor[/] to verify setup.")
 
 
+@app.command()
+def ui(
+    host: str = typer.Option("127.0.0.1", "--host", "-h", help="Host interface to bind"),
+    port: int = typer.Option(8000, "--port", "-p", help="Port to listen on"),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Automatically open default browser"),
+) -> None:
+    """Launch the TORQ CODE visual Web Dashboard."""
+    import webbrowser
+    import uvicorn
+    from pathlib import Path
+    from torq_code.ui import create_ui_app
+
+    ws_path = str(Path(workspace).resolve())
+    url = f"http://{host}:{port}"
+
+    console.print(Panel(
+        f"[bold cyan]{__app_name__}[/] — Web Dashboard\n"
+        f"Server running at: [bold underline cyan]{url}[/]\n"
+        f"Workspace: [bold]{ws_path}[/]\n"
+        f"Press [bold red]Ctrl+C[/] to stop the server.",
+        box=box.ROUNDED,
+    ))
+
+    fastapi_app = create_ui_app(workspace_root=ws_path)
+
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
+
+
 if __name__ == "__main__":
     app()
