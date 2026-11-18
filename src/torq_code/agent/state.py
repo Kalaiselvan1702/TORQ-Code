@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from torq_code.agent.memory import ExecutionMode, WorkingMemory
 from torq_code.gateway import (
     ConversationMessage,
     InferenceResponse,
@@ -87,6 +88,7 @@ class RunState(BaseModel):
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     task: str
     workspace_root: str
+    mode: ExecutionMode = ExecutionMode.AGENT
     phase: RunPhase = RunPhase.INITIALIZING
     iteration: int = 0
     max_iterations: int = 10
@@ -94,6 +96,7 @@ class RunState(BaseModel):
     max_repair_attempts: int = 3
     active_provider: Optional[str] = None
     active_model: Optional[str] = None
+    working_memory: Optional[WorkingMemory] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -109,6 +112,14 @@ class RunState(BaseModel):
     # Final outcome
     final_report: Optional[str] = None
     error: Optional[str] = None
+
+    def model_post_init(self, __context: Any) -> None:
+        super().model_post_init(__context)
+        if self.working_memory is None:
+            self.working_memory = WorkingMemory(
+                task_goal=self.task,
+                active_mode=self.mode,
+            )
 
     def record_event(self, event_type: EventType, data: Optional[dict[str, Any]] = None) -> LedgerEvent:
         """Append an event to the ledger and update timestamp."""
@@ -138,6 +149,12 @@ class RunState(BaseModel):
         record = FileChangeRecord(path=path, change_type=change_type, diff=diff)
         self.changed_files.append(record)
         self.record_event(EventType.FILE_CHANGED, {"path": path, "change_type": change_type})
+        if self.working_memory:
+            summary = f"File {change_type}d"
+            if diff:
+                line_count = len(diff.splitlines())
+                summary += f" ({line_count} diff lines)"
+            self.working_memory.record_mutation(path, change_type, summary)
 
     def save_to_disk(self, storage_dir: str = "runs") -> Path:
         """Persist state to a JSON file for audits and session recovery."""
