@@ -40,16 +40,17 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
         """Return system and provider readiness."""
+        live_settings = Settings()
         return {
             "workspace_root": ws_root,
             "providers": {
-                "gemini": settings.is_provider_configured(ProviderName.GEMINI),
-                "groq": settings.is_provider_configured(ProviderName.GROQ),
-                "ollama": settings.is_provider_configured(ProviderName.OLLAMA),
+                "gemini": live_settings.is_provider_configured(ProviderName.GEMINI),
+                "groq": live_settings.is_provider_configured(ProviderName.GROQ),
+                "ollama": live_settings.is_provider_configured(ProviderName.OLLAMA),
             },
-            "cloud_inference": settings.allow_cloud_inference,
-            "cloud_code_context": settings.allow_cloud_code_context,
-            "active_model": settings.ollama_model,
+            "cloud_inference": live_settings.allow_cloud_inference,
+            "cloud_code_context": live_settings.allow_cloud_code_context,
+            "active_model": live_settings.ollama_model,
         }
 
     @app.get("/api/workspace")
@@ -76,7 +77,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.post("/api/task")
     async def execute_task(req: TaskRequest) -> dict[str, Any]:
         """Execute a task via the AgentController and return full report."""
-        task_settings = settings.model_copy()
+        task_settings = Settings()
         if req.offline:
             task_settings.model_provider_order = [ProviderName.OLLAMA]
 
