@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from torq_code.agent.controller import AgentController
+from torq_code.agent.memory import ExecutionMode
 from torq_code.config import ProviderName, Settings
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.tools.registry import create_default_registry
@@ -19,6 +20,7 @@ from torq_code.workspace import get_workspace_tree, validate_workspace_access
 
 class TaskRequest(BaseModel):
     task: str
+    mode: ExecutionMode = ExecutionMode.AGENT
     offline: bool = False
     max_iterations: int = 10
 
@@ -94,6 +96,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         state = await controller.execute_task(
             task=req.task,
             workspace_root=ws_root,
+            mode=req.mode,
             max_iterations=req.max_iterations,
         )
 
@@ -102,11 +105,13 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
         return {
             "run_id": state.run_id,
+            "mode": state.mode.value,
             "phase": state.phase.value,
             "active_provider": state.active_provider,
             "active_model": state.active_model,
             "final_report": state.final_report,
             "changed_files": [f.model_dump() for f in state.changed_files],
+            "working_memory": state.working_memory.model_dump() if state.working_memory else None,
             "events": [ev.model_dump() for ev in state.events],
         }
 

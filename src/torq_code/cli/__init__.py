@@ -188,6 +188,7 @@ def config_show() -> None:
 def run(
     task: str = typer.Argument(..., help="Development task to execute"),
     workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
+    mode: str = typer.Option("agent", "--mode", "-m", help="Execution mode (ask, plan, agent)"),
     offline: bool = typer.Option(False, "--offline", help="Force offline mode (Ollama only)"),
     max_iterations: int = typer.Option(10, "--max-iterations", "-i", help="Maximum agent loop iterations"),
 ) -> None:
@@ -197,17 +198,26 @@ def run(
     from torq_code.gateway.model_gateway import ModelGateway
     from torq_code.tools.registry import create_default_registry
     from torq_code.agent.controller import AgentController
+    from torq_code.agent.memory import ExecutionMode
 
     ws_path = str(Path(workspace).resolve())
 
+    # Parse and validate mode
+    try:
+        exec_mode = ExecutionMode(mode.lower())
+    except ValueError:
+        console.print(f"{ICON_FAIL} Invalid mode '{mode}'. Choose from: ask, plan, agent.")
+        raise typer.Exit(1)
+
     console.print(Panel(
-        f"[bold cyan]{__app_name__}[/] — Task Execution",
+        f"[bold cyan]{__app_name__}[/] — Task Execution [{exec_mode.value.upper()} MODE]",
         box=box.ROUNDED,
     ))
     console.print(f"[bold]Task:[/] {task}")
     console.print(f"[bold]Workspace:[/] {ws_path}")
+    console.print(f"[bold]Mode:[/] [bold cyan]{exec_mode.value.upper()}[/]")
     if offline:
-        console.print("[yellow]Mode:[/] Offline (Ollama only)")
+        console.print("[yellow]Provider:[/] Offline (Ollama only)")
 
     # Load settings
     settings = Settings()
@@ -241,12 +251,13 @@ def run(
         approval_callback=terminal_approval,
     )
 
-    console.print(f"\n[dim]Starting model-directed agent loop (max {max_iterations} iterations)...[/]\n")
+    console.print(f"\n[dim]Starting model-directed agent loop (max {max_iterations} iterations, mode={exec_mode.value})...[/]\n")
 
     try:
         state = asyncio.run(controller.execute_task(
             task=task,
             workspace_root=ws_path,
+            mode=exec_mode,
             max_iterations=max_iterations,
         ))
     except KeyboardInterrupt:
@@ -261,7 +272,7 @@ def run(
 
     # Display final results
     console.print(Panel(
-        f"[bold green]Task Execution Result[/] — Phase: [bold]{state.phase.value}[/]",
+        f"[bold green]Task Execution Result[/] — Mode: [bold cyan]{exec_mode.value.upper()}[/] | Phase: [bold]{state.phase.value}[/]",
         box=box.ROUNDED,
     ))
 
@@ -277,6 +288,26 @@ def run(
 
 
 @app.command()
+def ask(
+    query: str = typer.Argument(..., help="Question or explanation query about the codebase"),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
+    offline: bool = typer.Option(False, "--offline", help="Force offline mode (Ollama only)"),
+) -> None:
+    """Ask questions about the repository (Read-only, 0 file modifications)."""
+    run(task=query, workspace=workspace, mode="ask", offline=offline, max_iterations=6)
+
+
+@app.command()
+def plan(
+    objective: str = typer.Argument(..., help="Feature or refactor to architect and plan"),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
+    offline: bool = typer.Option(False, "--offline", help="Force offline mode (Ollama only)"),
+) -> None:
+    """Formulate a step-by-step implementation plan without modifying code."""
+    run(task=objective, workspace=workspace, mode="plan", offline=offline, max_iterations=8)
+
+
+@app.command()
 def chat(
     workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
     offline: bool = typer.Option(False, "--offline", help="Force offline mode (Ollama only)"),
@@ -287,16 +318,18 @@ def chat(
     from torq_code.gateway.model_gateway import ModelGateway
     from torq_code.tools.registry import create_default_registry
     from torq_code.agent.controller import AgentController
+    from torq_code.agent.memory import ExecutionMode
 
     ws_path = str(Path(workspace).resolve())
 
     console.print(Panel(
-        f"[bold cyan]{__app_name__}[/] — Interactive Session\nType [bold]exit[/] or [bold]quit[/] to stop.",
+        f"[bold cyan]{__app_name__}[/] — Interactive Session\n"
+        "Commands: [bold]/ask[/], [bold]/plan[/], [bold]/agent[/] to switch modes | [bold]/memory[/] to inspect state | [bold]exit[/] to quit",
         box=box.ROUNDED,
     ))
     console.print(f"[bold]Workspace:[/] {ws_path}")
     if offline:
-        console.print("[yellow]Mode:[/] Offline (Ollama only)")
+        console.print("[yellow]Provider:[/] Offline (Ollama only)")
 
     settings = Settings()
     if offline:
@@ -319,22 +352,48 @@ def chat(
         approval_callback=terminal_approval,
     )
 
+    current_mode = ExecutionMode.AGENT
+    last_state = None
+
     while True:
         try:
-            task = console.input("\n[bold cyan]torq>[/] ").strip()
+            mode_color = {"ask": "cyan", "plan": "magenta", "agent": "green"}.get(current_mode.value, "cyan")
+            task = console.input(f"\n[bold {mode_color}]torq:{current_mode.value}>[/] ").strip()
             if not task:
                 continue
             if task.lower() in ("exit", "quit", "q"):
                 console.print("[dim]Exiting session. Goodbye![/]")
                 break
 
+            # Handle slash commands
+            if task.lower() == "/ask":
+                current_mode = ExecutionMode.ASK
+                console.print(f"{ICON_OK} Switched to [bold cyan]ASK MODE[/] (Read-only explanations & queries).")
+                continue
+            elif task.lower() == "/plan":
+                current_mode = ExecutionMode.PLAN
+                console.print(f"{ICON_OK} Switched to [bold magenta]PLAN MODE[/] (Roadmaps & checklists without edits).")
+                continue
+            elif task.lower() == "/agent":
+                current_mode = ExecutionMode.AGENT
+                console.print(f"{ICON_OK} Switched to [bold green]AGENT MODE[/] (Autonomous editing + Docker Sandbox).")
+                continue
+            elif task.lower() == "/memory":
+                if last_state and last_state.working_memory:
+                    console.print(Panel(last_state.working_memory.to_markdown_context(), title="Active Working Memory", box=box.ROUNDED))
+                else:
+                    console.print("[dim]No working memory accumulated yet in this session.[/]")
+                continue
+
             state = asyncio.run(controller.execute_task(
                 task=task,
                 workspace_root=ws_path,
+                mode=current_mode,
             ))
+            last_state = state
 
             if state.final_report:
-                console.print(f"\n[bold green]Report:[/] {state.final_report}")
+                console.print(f"\n[bold green]Report ({current_mode.value.upper()}):[/]\n{state.final_report}")
             if state.changed_files:
                 for f in state.changed_files:
                     console.print(f"  {ICON_OK} {f.path} ({f.change_type})")

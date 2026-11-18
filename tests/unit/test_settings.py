@@ -63,7 +63,7 @@ class TestSettingsDefaults:
             assert "sk-secret123" not in str(display)
 
     def test_unconfigured_key_display(self):
-        settings = Settings()
+        settings = Settings(_env_file=None, gemini_api_key=None, groq_api_key=None)
         display = settings.get_safe_display()
         assert display["gemini_api_key"] == "not set"
 
@@ -72,26 +72,26 @@ class TestProviderConfiguration:
     """Test provider configuration detection."""
 
     def test_gemini_unconfigured_by_default(self):
-        settings = Settings()
+        settings = Settings(_env_file=None, gemini_api_key=None, groq_api_key=None)
         assert not settings.is_provider_configured(ProviderName.GEMINI)
 
     def test_groq_unconfigured_by_default(self):
-        settings = Settings()
+        settings = Settings(_env_file=None, gemini_api_key=None, groq_api_key=None)
         assert not settings.is_provider_configured(ProviderName.GROQ)
 
     def test_ollama_configured_by_default(self):
         """Ollama is configured by default (needs only base URL)."""
-        settings = Settings()
+        settings = Settings(_env_file=None, gemini_api_key=None, groq_api_key=None)
         assert settings.is_provider_configured(ProviderName.OLLAMA)
 
     def test_gemini_configured_with_key(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             assert settings.is_provider_configured(ProviderName.GEMINI)
 
     def test_configured_providers_filters_correctly(self):
         """Only configured providers appear in the filtered list."""
-        settings = Settings()
+        settings = Settings(_env_file=None, gemini_api_key=None, groq_api_key=None)
         configured = settings.get_configured_providers()
         # By default only Ollama is configured
         assert ProviderName.OLLAMA in configured

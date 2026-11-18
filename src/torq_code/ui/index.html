@@ -120,14 +120,32 @@
 
     <!-- Top App Bar -->
     <header class="h-16 border-b border-slate-800 bg-dark-900/40 backdrop-blur px-6 flex items-center justify-between shrink-0">
-      <div class="flex items-center space-x-3">
-        <span class="text-sm font-semibold text-slate-200">Session Workspace</span>
-        <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center font-mono">
-          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse mr-1.5"></span>
-          Single-Agent Active
+      <div class="flex items-center space-x-4">
+        <!-- 3-Mode Segmented Selector -->
+        <div class="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 shadow-inner text-xs font-semibold">
+          <button id="mode-ask-btn" onclick="setMode('ask')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-comment-dots text-cyan-400"></i>
+            <span>Ask</span>
+          </button>
+          <button id="mode-plan-btn" onclick="setMode('plan')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-clipboard-list text-purple-400"></i>
+            <span>Plan</span>
+          </button>
+          <button id="mode-agent-btn" onclick="setMode('agent')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5">
+            <i class="fa-solid fa-robot"></i>
+            <span>Agent</span>
+          </button>
+        </div>
+
+        <span id="mode-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center font-mono">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>
+          Agent Mode (Autonomous + Docker Sandbox)
         </span>
       </div>
       <div class="flex items-center space-x-3 text-xs">
+        <button onclick="toggleMemoryDrawer()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition flex items-center">
+          <i class="fa-solid fa-brain mr-1.5 text-cyan-400"></i> Working Memory
+        </button>
         <button onclick="clearChat()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
           <i class="fa-solid fa-trash-can mr-1.5"></i> Clear Chat
         </button>
@@ -219,8 +237,160 @@
     </div>
   </div>
 
+  <!-- Working Memory Drawer -->
+  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-96 bg-dark-900 border-l border-slate-800 shadow-2xl z-40 flex flex-col">
+    <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center space-x-2 text-cyan-400 font-semibold text-sm">
+        <i class="fa-solid fa-brain"></i>
+        <span>Working Memory & State</span>
+      </div>
+      <button onclick="toggleMemoryDrawer()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono">
+      <!-- Active Mode & Goal -->
+      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Active Task Goal</div>
+        <div id="wm-goal" class="text-slate-200 font-sans">No task active yet</div>
+      </div>
+
+      <!-- Discovered Workspace Facts -->
+      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
+          <span>Discovered Facts</span>
+          <span id="wm-facts-count" class="text-cyan-400">0</span>
+        </div>
+        <ul id="wm-facts-list" class="space-y-1 text-slate-300 list-disc list-inside">
+          <li class="italic text-slate-500">None discovered yet</li>
+        </ul>
+      </div>
+
+      <!-- Plan Checklist -->
+      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
+          <span>Execution Checklist</span>
+          <span id="wm-steps-count" class="text-purple-400">0</span>
+        </div>
+        <div id="wm-steps-list" class="space-y-1.5 text-slate-300">
+          <div class="italic text-slate-500">No active plan steps</div>
+        </div>
+      </div>
+
+      <!-- Modifications -->
+      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
+          <span>Tracked Modifications</span>
+          <span id="wm-mutations-count" class="text-emerald-400">0</span>
+        </div>
+        <div id="wm-mutations-list" class="space-y-1 text-slate-300">
+          <div class="italic text-slate-500">Zero file modifications</div>
+        </div>
+      </div>
+
+      <!-- Verifications -->
+      <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+        <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
+          <span>Docker Sandbox Runs</span>
+          <span id="wm-verifications-count" class="text-blue-400">0</span>
+        </div>
+        <div id="wm-verifications-list" class="space-y-1 text-slate-300">
+          <div class="italic text-slate-500">No sandbox runs yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let pendingApprovalResolve = null;
+    let activeMode = 'agent';
+
+    function setMode(mode) {
+      activeMode = mode;
+      const askBtn = document.getElementById('mode-ask-btn');
+      const planBtn = document.getElementById('mode-plan-btn');
+      const agentBtn = document.getElementById('mode-agent-btn');
+      const badge = document.getElementById('mode-badge');
+      const input = document.getElementById('task-input');
+
+      // Reset base classes
+      [askBtn, planBtn, agentBtn].forEach(b => {
+        b.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5';
+      });
+
+      if (mode === 'ask') {
+        askBtn.className = 'px-3 py-1.5 rounded-lg bg-cyan-600 text-white shadow-md flex items-center space-x-1.5';
+        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center font-mono';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse mr-1.5"></span>Ask Mode (Read-only explanations)';
+        input.placeholder = 'Ask anything about the codebase... (Read-only mode, 0 file modifications)';
+      } else if (mode === 'plan') {
+        planBtn.className = 'px-3 py-1.5 rounded-lg bg-purple-600 text-white shadow-md flex items-center space-x-1.5';
+        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-purple-950 border border-purple-800 text-purple-400 flex items-center font-mono';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse mr-1.5"></span>Plan Mode (Roadmaps & Checklists)';
+        input.placeholder = 'Describe a feature or refactoring to plan... (Creates roadmap, no code edits)';
+      } else {
+        agentBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5';
+        badge.className = 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center font-mono';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>Agent Mode (Autonomous + Docker Sandbox)';
+        input.placeholder = 'Instruct TORQ CODE to inspect, create, patch, and verify with Docker Sandbox...';
+      }
+    }
+
+    function toggleMemoryDrawer() {
+      const drawer = document.getElementById('memory-drawer');
+      drawer.classList.toggle('hidden');
+    }
+
+    function updateMemoryDrawer(wm) {
+      if (!wm) return;
+      document.getElementById('wm-goal').textContent = wm.task_goal || 'N/A';
+      
+      // Facts
+      const factsList = document.getElementById('wm-facts-list');
+      document.getElementById('wm-facts-count').textContent = (wm.workspace_facts || []).length;
+      if (wm.workspace_facts && wm.workspace_facts.length > 0) {
+        factsList.innerHTML = wm.workspace_facts.map(f => `<li>${escapeHtml(f)}</li>`).join('');
+      } else {
+        factsList.innerHTML = '<li class="italic text-slate-500">None discovered yet</li>';
+      }
+      
+      // Steps
+      const stepsList = document.getElementById('wm-steps-list');
+      document.getElementById('wm-steps-count').textContent = (wm.plan_steps || []).length;
+      if (wm.plan_steps && wm.plan_steps.length > 0) {
+        stepsList.innerHTML = wm.plan_steps.map(s => {
+          const isDone = s.status === 'done';
+          return `<div class="flex items-center space-x-2 ${isDone ? 'text-emerald-400 line-through' : 'text-slate-300'}">
+            <i class="fa-regular ${isDone ? 'fa-square-check text-emerald-400' : 'fa-square text-slate-500'}"></i>
+            <span>${escapeHtml(s.description)}</span>
+          </div>`;
+        }).join('');
+      } else {
+        stepsList.innerHTML = '<div class="italic text-slate-500">No active plan steps</div>';
+      }
+
+      // Mutations
+      const mutList = document.getElementById('wm-mutations-list');
+      document.getElementById('wm-mutations-count').textContent = (wm.mutations || []).length;
+      if (wm.mutations && wm.mutations.length > 0) {
+        mutList.innerHTML = wm.mutations.map(m => `<div class="truncate">• <span class="text-cyan-400">${m.path}</span>: ${escapeHtml(m.summary)}</div>`).join('');
+      } else {
+        mutList.innerHTML = '<div class="italic text-slate-500">Zero file modifications</div>';
+      }
+
+      // Verifications
+      const verList = document.getElementById('wm-verifications-list');
+      document.getElementById('wm-verifications-count').textContent = (wm.verifications || []).length;
+      if (wm.verifications && wm.verifications.length > 0) {
+        verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
+      } else {
+        verList.innerHTML = '<div class="italic text-slate-500">No sandbox runs yet</div>';
+      }
+    }
+
+    function executePlan(task) {
+      setMode('agent');
+      taskInput.value = `Execute the approved implementation plan: ${task}`;
+      submitTask();
+    }
 
     // Auto-resize textarea
     const taskInput = document.getElementById('task-input');
@@ -333,6 +503,10 @@
       const div = document.createElement('div');
       div.className = 'flex justify-start';
 
+      if (response.working_memory) {
+        updateMemoryDrawer(response.working_memory);
+      }
+
       let toolCallsHtml = '';
       if (response.events) {
         response.events.forEach(ev => {
@@ -359,12 +533,36 @@
         `;
       }
 
+      let planActionHtml = '';
+      if (response.mode === 'plan') {
+        planActionHtml = `
+          <div class="mt-4 pt-3 border-t border-purple-900/60 flex items-center justify-between bg-purple-950/30 -mx-4 -mb-4 p-4 rounded-b-2xl">
+            <span class="text-xs text-purple-300 font-medium">Ready to execute this plan?</span>
+            <button onclick="executePlan('${encodeURIComponent(taskInput.dataset.lastTask || '')}')" class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-emerald-600 hover:from-purple-500 hover:to-emerald-500 text-white font-semibold text-xs shadow-lg shadow-purple-900/40 transition flex items-center">
+              <i class="fa-solid fa-play mr-2"></i> Execute Plan in Agent Mode
+            </button>
+          </div>
+        `;
+      }
+
+      const modeColors = {
+        'ask': 'bg-cyan-950 text-cyan-300 border-cyan-800',
+        'plan': 'bg-purple-950 text-purple-300 border-purple-800',
+        'agent': 'bg-emerald-950 text-emerald-300 border-emerald-800',
+      };
+      const modeBadgeClass = modeColors[response.mode] || 'bg-slate-800 text-slate-300 border-slate-700';
+
       div.innerHTML = `
         <div class="bg-dark-900 border border-slate-800 text-slate-200 rounded-2xl rounded-tl-none p-4 max-w-3xl text-sm shadow-lg w-full">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-3">
-            <span class="flex items-center text-xs font-semibold text-cyan-400">
-              <i class="fa-solid fa-microchip mr-1.5"></i> TORQ CODE (${response.active_model || 'Local'})
-            </span>
+            <div class="flex items-center space-x-2">
+              <span class="flex items-center text-xs font-semibold text-cyan-400">
+                <i class="fa-solid fa-microchip mr-1.5"></i> TORQ CODE (${response.active_model || 'Local'})
+              </span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${modeBadgeClass}">
+                ${response.mode || 'agent'}
+              </span>
+            </div>
             <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">${response.phase || 'completed'}</span>
           </div>
           ${toolCallsHtml}
@@ -372,6 +570,7 @@
           <div class="mt-3 prose prose-invert max-w-none text-slate-200 text-sm">
             ${marked.parse(response.final_report || 'Task complete.')}
           </div>
+          ${planActionHtml}
         </div>
       `;
       stream.appendChild(div);
@@ -382,6 +581,7 @@
       const task = taskInput.value.trim();
       if (!task) return;
 
+      taskInput.dataset.lastTask = task;
       taskInput.value = '';
       taskInput.style.height = 'auto';
 
@@ -400,7 +600,7 @@
         const res = await fetch('/api/task', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ task: task, offline: offline }),
+          body: JSON.stringify({ task: task, mode: activeMode, offline: offline }),
         });
         const data = await res.json();
         appendAgentCard(data);
@@ -408,6 +608,16 @@
       } catch (err) {
         console.error('Task execution error', err);
         const stream = document.getElementById('chat-stream');
+        const errDiv = document.createElement('div');
+        errDiv.className = 'p-3 bg-red-950/80 border border-red-800 text-red-200 text-xs rounded-xl';
+        errDiv.textContent = 'Execution Error: ' + err.message;
+        stream.appendChild(errDiv);
+      } finally {
+        sendBtn.disabled = false;
+        btnText.classList.remove('hidden');
+        btnSpinner.classList.add('hidden');
+      }
+    }
         const errDiv = document.createElement('div');
         errDiv.className = 'p-3 bg-red-950/80 border border-red-800 text-red-200 text-xs rounded-xl';
         errDiv.textContent = 'Execution Error: ' + err.message;

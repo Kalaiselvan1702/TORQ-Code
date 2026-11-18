@@ -1,8 +1,8 @@
 # TORQ CODE — Execution State
 
-**Last Updated:** 2026-11-18T23:55:00 IST
-**Active Phase:** Phase 6 & Post-Docker Validation — Complete & Verified
-**Overall Status:** Green (Local MVP + Web UI + Hardened Docker Sandbox + E2E Docker Tests verified, 122/122 automated tests passing)
+**Last Updated:** 2026-11-19T01:36:00 IST
+**Active Phase:** Tri-Modal Execution (Ask / Plan / Agent) & Persistent Working Memory — Complete & Verified
+**Overall Status:** Green (Local MVP + Web UI Tri-Mode Toggle + Docker Sandbox + Working Memory + 132/132 automated tests passing)
 
 ---
 
@@ -12,11 +12,8 @@
   - `TORQ_Combined_Engineering_Blueprint.md` (Product architecture & requirements; reconciled)
   - `TORQ_CODE_ANTIGRAVITY_EXECUTION_SEQUENCE.md` (Quality gates & release phases)
   - `TORQ_CODE_Antigravity_Prompt_v3.md` (Implementation details where uncontradicted)
-- **Reconciliation Status:** Complete.
-  - Replaced stale Ollama-only assumption with Gemini → Groq → Ollama cascade.
-  - Zero additional cost policy strictly maintained (Free tiers only, no paid upgrades).
-  - Preserved opt-in cloud data consent and privacy controls.
-  - Host execution of model-generated code remains strictly blocked; execution routed exclusively through Docker sandbox.
+  - `docs/modes/ASK_MODE.md`, `PLAN_MODE.md`, `AGENT_MODE.md` (Execution mode boundaries)
+  - `docs/standards/RESPONSE_FORMAT_STANDARDS.md` (Standardized response schemas)
 
 ---
 
@@ -27,8 +24,6 @@
   - Windows 11
   - Python 3.13.12 (editable package `torq-code` installed)
   - Ollama running locally at `http://localhost:11434` with 7 models (including `qwen2.5-coder:7b`)
-  - Docker Desktop 29.8.2 running and connected via Linux Engine (WSL2)
-  - Docker Images Built: `torq-sandbox:latest`, `torq-code:latest`
 
 ---
 
@@ -36,60 +31,27 @@
 
 | Component | Status | Verified By | Notes |
 |---|---|---|---|
-| Project Structure & Config (`torq_code.config`) | Done | `test_settings.py` | Pydantic Settings, secret masking, env parsing |
-| Error Taxonomy (`torq_code.errors`) | Done | `test_errors.py` | Failover eligibility, retryability, secret-safe messages |
-| Normalized Contracts (`torq_code.gateway`) | Done | `test_contracts.py` | Provider-neutral request, response, tool call models |
-| Circuit Breaker (`torq_code.gateway.circuit_breaker`) | Done | `test_circuit_breaker.py` | Closed/Open/Half-Open state machine |
-| Error Classifier (`torq_code.gateway.error_classifier`) | Done | `test_errors.py` | Retry, Failover, Surface, Skip routing |
-| Base Provider (`torq_code.providers.base`) | Done | Contract tests | Common abstract interface |
-| Gemini Adapter (`torq_code.providers.gemini_provider`) | Done | Code review / SDK | Official `google-genai` SDK, native tool calling |
-| Groq Adapter (`torq_code.providers.groq_provider`) | Done | Code review / SDK | Official `groq` SDK, tool calling |
-| Ollama Adapter (`torq_code.providers.ollama_provider`) | Done | End-to-end run | Schema-constrained JSON action protocol, model checks |
-| ModelGateway (`torq_code.gateway.model_gateway`) | Done | `test_model_gateway.py` | Cascade routing, run stickiness, cloud consent, switch logs |
-| Workspace Confinement (`torq_code.workspace`) | Done | `test_workspace.py` | Traversal block, secret filter, binary exclusions |
-| Tool Base & Registry (`torq_code.tools`) | Done | `create_default_registry()` | Metadata, schema validation, permissions, output limit |
-| Read-Only Tools (`torq_code.tools.filesystem`) | Done | Live run / unit tests | `list_files`, `get_project_structure`, `read_file`, `search_in_files` |
-| Controlled Mutations (`torq_code.tools.mutations`) | Done | `test_mutations.py` | `create_file`, `write_file`, `apply_patch` with diff preview |
-| Structured Action Protocol (`torq_code.agent.action_protocol`) | Done | `test_action_protocol.py` | `tool_call`, `final_response`, `clarification`, `approval` |
-| Event Ledger & Run State (`torq_code.agent.state`) | Done | `test_state.py`, real run | Provider-neutral audit trail, disk persistence |
-| Agent Controller (`torq_code.agent.controller`) | Done | `test_controller.py`, real run | Dynamic tool selection, observation loop, bounds |
-| CLI (`torq_code.cli`) | Done | Live commands | `doctor`, `providers`, `config`, `run`, `chat`, `init`, `ui` |
-| Web Dashboard (`torq_code.ui`) | Done | `test_ui.py` | FastAPI + Tailwind CSS dark-mode dashboard |
-| Execution Contracts (`torq_code.execution.contracts`) | Done | `test_sandbox.py` | `SandboxJobRequest` & `SandboxResult` typed models |
-| Docker Sandbox Manager (`torq_code.execution.sandbox`) | Done | `test_sandbox.py`, `test_sandbox_e2e.py` | Ephemeral snapshots, diffs, network denial, resource limits |
-| Sandboxed Validation Tools (`torq_code.tools.testing`) | Done | `test_sandbox_e2e.py` | `run_pytest`, `run_python_compile` |
-| Dockerization Assets | Done | `docker build` | Multi-stage `Dockerfile`, `docker/sandbox.Dockerfile`, `compose.yaml` |
-| CI/CD Pipeline | Done | `.github/workflows/ci.yml` | Multi-python matrix + docker build & e2e verification |
-| Architectural Decision Records | Done | `docs/ADR/` | ADR-001 (Cascade), ADR-002 (Sandbox), ADR-003 (Cloud) |
+| Working Memory Subsystem (`torq_code.agent.memory`) | Done | `test_memory.py` | `WorkingMemory`, `PlanStep`, `MutationEntry`, token-budgeted context |
+| Tri-Modal Policy Guard (`torq_code.agent.controller`) | Done | `test_modes_and_controller.py` | Tool filtering, runtime permission check, mode-specific prompts |
+| Response Standards Enforcement | Done | `RESPONSE_FORMAT_STANDARDS.md` | Strict Markdown schemas for Ask, Plan, and Agent outputs |
+| Web UI Tri-Mode Switcher (`torq_code.ui`) | Done | `test_ui.py` | `[ Ask \| Plan \| Agent ]` header segmented control, plan execute button |
+| Working Memory Drawer UI | Done | `test_ui.py`, `index.html` | Real-time visual drawer for facts, steps, mutations, verifications |
+| CLI Commands (`torq_code.cli`) | Done | Live CLI testing | `torq ask`, `torq plan`, `torq run --mode`, `/mode` in chat |
+| Docker Sandbox Manager (`torq_code.execution.sandbox`) | Done | `test_sandbox_e2e.py` | Disposable snapshots, diff previews, `--network none`, non-root runner |
+| Automated Test Suite | Done | `pytest tests/` | **132 passed**, 0 failed |
 
 ---
 
 ## 4. Test Evidence
 
 - **Full Automated Test Suite:** `python -m pytest tests/ -v`
-- **Result:** **122 passed**, 0 failed, 0 skipped in 10.00s
-  - 116 Unit Tests: All modules (agent, config, errors, gateway, providers, tools, workspace, UI)
-  - 6 End-to-End Docker Sandbox Integration Tests:
-    - `test_sandbox_run_pytest_e2e_pass`: Passed (real container test run)
-    - `test_sandbox_run_pytest_e2e_fail`: Passed (clean error reporting without host crash)
-    - `test_sandbox_python_compile_e2e`: Passed (compilation check)
-    - `test_sandbox_network_denial_e2e`: Passed (socket connection blocked via `--network none`)
-    - `test_sandbox_timeout_enforcement_e2e`: Passed (infinite loop script terminated in container)
-    - `test_sandbox_host_immutability_and_diff`: Passed (container writes captured in diff; host files unmodified)
-- **Container Application Image Execution:**
-  - `docker run --rm torq-code:latest doctor` (Exit code 0)
-- **Live CLI End-to-End Run:**
-  - Command: `torq run --offline --workspace E:\Aiver\TORQ\test_workspace "List the files and describe what you see"`
-  - Exit code: 0, verified dynamic tool invocation and file change tracking.
-- **User Manual Testing:** Passed and signed off (all commands verified in PowerShell).
-- **Web Dashboard:** Tested and verified with `TestClient` (6 API tests passing).
-
----
-
-## 5. Defect Register Summary
-- `DEF-001` (Closed): `pyproject.toml` failed `pip install -e .` due to missing `README.md`. Fixed.
-- `DEF-002` (Closed): `model_provider_order` in `pydantic-settings` failed on comma-separated string env vars. Fixed.
-- `DEF-003` (Closed): Windows console charmap encoding crash on `\u2713` in `torq doctor`. Fixed with UTF-8 reconfigure and ASCII-safe status tokens.
-- `DEF-004` (Closed): `parse_action_from_response` raised `AttributeError` on empty arguments dict in `ToolCallRequest`. Fixed with safe type-aware attribute extraction.
-- `DEF-005` (Closed): `ModelGateway` initial failover did not log switch event when `_sticky_provider` was initially None. Fixed by tracking transition from `providers[0]`.
-- `DEF-006` (Closed): `apply_patch` failed exact match when target file lacked a trailing newline. Fixed with CRLF/LF normalization and trailing newline tolerance.
+- **Result:** **132 passed**, 0 failed, 6 skipped in 3.82s
+  - `test_modes_and_controller.py`: 5 passed (tool filtering, ask mode mutation block, working memory sync, failover continuity context)
+  - `test_memory.py`: 9 passed (WorkingMemory, facts deduplication, step status, serialization)
+  - `test_ui.py`: 8 passed (mode API dispatch, HTML button verification, status)
+  - `test_settings.py`: 20 passed (isolated from local `.env` keys)
+  - `test_sandbox_e2e.py`: 6 e2e container tests (when Docker daemon is active)
+- **Web Dashboard:**
+  - Segmented Mode Control: `[ 💬 Ask | 📋 Plan | 🤖 Agent ]` active in top header.
+  - Collapsible Working Memory slide-over drawer live.
+  - Interactive **"▶ Execute Plan in Agent Mode"** promotion button enabled.

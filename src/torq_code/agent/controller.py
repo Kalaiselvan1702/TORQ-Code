@@ -22,6 +22,7 @@ from torq_code.agent.action_protocol import (
     ToolCallAction,
     parse_action_from_response,
 )
+from torq_code.agent.memory import ExecutionMode, PlanStepStatus
 from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import Settings
 from torq_code.errors import (
@@ -46,16 +47,52 @@ from torq_code.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are TORQ CODE, an elite, model-directed, tool-using AI coding agent.
-Your mission is to inspect the workspace, make controlled code modifications, verify your changes, and report evidence-grounded results.
+ASK_SYSTEM_PROMPT = """You are TORQ CODE operating in ASK MODE.
+Your role is to answer questions, explain code, analyze architecture, and provide reviews without modifying any files.
 
-Operating Guidelines:
-1. You have access to registered tools for workspace inspection, searching, and file modifications.
-2. Choose tools dynamically based on your current understanding and actual observations.
-3. Never guess file contents or project layout — use `list_files`, `get_project_structure`, `read_file`, or `search_in_files` to verify first.
-4. When editing files, prefer `create_file` for new files, and `apply_patch` or `write_file` for modifications.
-5. All observations come from real executions in the authorized workspace.
-6. When the task is accomplished, summarize your changes and state that you are finished.
+Operating Guidelines for ASK MODE:
+1. You have access ONLY to read-only inspection tools: `list_files`, `get_project_structure`, `read_file`, and `search_in_files`.
+2. All file mutations, patches, and code execution are strictly disabled. Do not attempt to call mutation tools.
+3. Ground your answers in real file observations. Always cite exact file paths and line ranges.
+4. Format your final response strictly according to the RESPONSE FORMAT STANDARDS:
+   - ### 🎯 Summary
+   - ### 🔍 Code Walkthrough & Evidence
+   - ### 💡 Architectural Insights & Trade-offs
+   - ### ⏭️ Suggested Next Steps
+"""
+
+PLAN_SYSTEM_PROMPT = """You are TORQ CODE operating in PLAN MODE.
+Your role is to investigate the codebase, analyze technical requirements, identify dependencies, map risks, and formulate a structured, step-by-step implementation plan.
+
+Operating Guidelines for PLAN MODE:
+1. You have access to read-only inspection tools: `list_files`, `get_project_structure`, `read_file`, and `search_in_files`.
+2. Do NOT modify source code files or run tests in this mode. All modifications are deferred until the plan is approved and transitioned to Agent Mode.
+3. Structure your response strictly according to the RESPONSE FORMAT STANDARDS:
+   - ## 📋 Implementation Plan: [Feature/Task Name]
+   - ### 1. 🎯 Objective & Scope
+   - ### 2. 📁 Affected Files & Modules (Table with File, Action, Rationale)
+   - ### 3. 📝 Phased Implementation Checklist (Atomic checkable tasks: [ ])
+   - ### 4. 🧪 Test & Verification Strategy (Target tests in Docker Sandbox)
+   - ### 5. ⚠️ Potential Risks & Edge Cases
+   - ### 🚀 Ready to Implement? (Indicate user can execute in Agent Mode)
+"""
+
+AGENT_SYSTEM_PROMPT = """You are TORQ CODE operating in AGENT MODE.
+Your mission is to autonomously inspect the workspace, make controlled code modifications, verify your changes in the Docker sandbox, and report evidence-grounded results.
+
+Operating Guidelines for AGENT MODE:
+1. You have full access to registered tools for workspace inspection, searching, file modifications, and sandboxed test execution.
+2. Choose tools dynamically based on actual observations. Never guess file contents—inspect with `read_file` or `search_in_files` first.
+3. When editing files, prefer `create_file` for new files, and `apply_patch` or `write_file` for modifications.
+4. Verify your work using `run_pytest` or `run_python_compile` inside the isolated Docker sandbox.
+5. If tests fail, diagnose the root cause and repair your code within your retry budget.
+6. When completed, format your final response strictly according to the RESPONSE FORMAT STANDARDS:
+   - ## 🏁 Task Execution Report
+   - ### 1. 🎯 Status & Summary
+   - ### 2. 🛠️ Execution Trace
+   - ### 3. 📝 Changes Applied (with unified diffs)
+   - ### 4. 🧪 Docker Sandbox Verification Evidence
+   - ### 5. 🔄 Memory & Failover Audit
 """
 
 
@@ -74,41 +111,83 @@ class AgentController:
         self.registry = registry
         self.approval_callback = approval_callback
 
+    def get_tool_definitions_for_mode(self, mode: ExecutionMode) -> list[Any]:
+        """Return the filtered subset of tools allowed for the given execution mode."""
+        all_defs = self.registry.get_tool_definitions()
+        if mode == ExecutionMode.ASK:
+            allowed = {"list_files", "get_project_structure", "read_file", "search_in_files"}
+            return [d for d in all_defs if d.name in allowed]
+        elif mode == ExecutionMode.PLAN:
+            allowed = {"list_files", "get_project_structure", "read_file", "search_in_files"}
+            return [d for d in all_defs if d.name in allowed]
+        return all_defs
+
+    def validate_tool_permission_for_mode(self, tool_name: str, mode: ExecutionMode) -> None:
+        """Enforce strict runtime security boundary per execution mode."""
+        if mode == ExecutionMode.ASK:
+            forbidden = {"create_file", "write_file", "apply_patch", "run_pytest", "run_python_compile"}
+            if tool_name in forbidden:
+                raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in ASK mode. Ask mode is read-only.")
+        elif mode == ExecutionMode.PLAN:
+            forbidden = {"write_file", "apply_patch", "run_pytest", "run_python_compile"}
+            if tool_name in forbidden:
+                raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in PLAN mode. Plan mode cannot modify code or run tests.")
+
     async def execute_task(
         self,
         task: str,
         workspace_root: str,
         *,
+        mode: ExecutionMode = ExecutionMode.AGENT,
         max_iterations: Optional[int] = None,
     ) -> RunState:
-        """Run the model-directed task execution loop."""
-        # 1. Initialize Run State
+        """Run the model-directed task execution loop in the requested mode."""
+        # 1. Initialize Run State with Mode and Working Memory
         state = RunState(
             task=task,
             workspace_root=workspace_root,
+            mode=mode,
             max_iterations=max_iterations or self.settings.max_agent_iterations,
             max_repair_attempts=self.settings.max_repair_attempts,
         )
-        state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root})
+        state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root, "mode": mode.value})
 
-        # 2. Add System Prompt and Initial User Task
-        state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=SYSTEM_PROMPT))
+        # 2. Select System Prompt per Mode
+        if mode == ExecutionMode.ASK:
+            sys_prompt = ASK_SYSTEM_PROMPT
+        elif mode == ExecutionMode.PLAN:
+            sys_prompt = PLAN_SYSTEM_PROMPT
+        else:
+            sys_prompt = AGENT_SYSTEM_PROMPT
+
+        state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=sys_prompt))
+
+        # 3. Add Initial Task with Compact Working Memory Context
+        memory_block = state.working_memory.to_markdown_context() if state.working_memory else ""
+        initial_content = (
+            f"Task: {task}\n"
+            f"Execution Mode: {mode.value.upper()}\n"
+            f"Workspace root: {workspace_root}\n\n"
+            f"{memory_block}\n\n"
+            f"Please inspect the workspace and address the request according to {mode.value.upper()} mode guidelines."
+        )
         state.add_message(ConversationMessage(
             role=MessageRole.USER,
-            content=f"Task: {task}\nWorkspace root: {workspace_root}\nPlease inspect the workspace and accomplish the task.",
+            content=initial_content,
         ))
 
         state.set_phase(RunPhase.INSPECTING)
 
-        # 3. Main Loop
+        # 4. Main Execution Loop
         while state.iteration < state.max_iterations:
             state.iteration += 1
-            logger.info("Agent iteration %d/%d", state.iteration, state.max_iterations)
+            logger.info("Agent iteration %d/%d (Mode: %s)", state.iteration, state.max_iterations, mode.value)
 
-            # Build inference request
+            # Build inference request with mode-restricted tool definitions
+            tools_for_mode = self.get_tool_definitions_for_mode(mode)
             request = InferenceRequest(
                 messages=state.messages,
-                tools=self.registry.get_tool_definitions(),
+                tools=tools_for_mode,
                 temperature=0.2,
                 thinking_level=self.settings.gemini_thinking_level.value,
             )
@@ -191,6 +270,26 @@ class AgentController:
                     "arguments": action.tool_arguments,
                 })
 
+                # Validate tool permission for active execution mode (Mode Guard)
+                try:
+                    self.validate_tool_permission_for_mode(action.tool_name, mode)
+                except ToolPermissionError as e:
+                    logger.warning("Mode policy denied tool execution: %s", e)
+                    state.add_message(ConversationMessage(
+                        role=MessageRole.ASSISTANT,
+                        tool_calls=[ToolCallRequest(
+                            call_id=call_id,
+                            name=action.tool_name,
+                            arguments=action.tool_arguments,
+                        )],
+                    ))
+                    state.add_message(ConversationMessage(
+                        role=MessageRole.TOOL,
+                        tool_call_id=call_id,
+                        content=f"Permission Denied: {e}",
+                    ))
+                    continue
+
                 # Check if approval is required
                 approved = False
                 if self.registry.requires_approval(action.tool_name):
@@ -220,6 +319,16 @@ class AgentController:
                     if tool_result.artifacts:
                         for artifact in tool_result.artifacts:
                             state.record_file_change(artifact, action.tool_name)
+
+                    # Dynamic Working Memory synchronization
+                    if state.working_memory:
+                        if action.tool_name in {"read_file", "list_files", "search_in_files"} and tool_result.success:
+                            target = action.tool_arguments.get("path") or action.tool_arguments.get("directory") or action.tool_arguments.get("query") or ""
+                            if target:
+                                state.working_memory.add_fact(f"Inspected workspace: {action.tool_name} on '{target}'")
+                        elif action.tool_name in {"run_pytest", "run_python_compile"}:
+                            summary_msg = (tool_result.output or tool_result.error or "")[:120].strip()
+                            state.working_memory.record_verification(action.tool_name, tool_result.success, summary_msg)
 
                 except ToolError as e:
                     observation = f"Tool Error: {e}"

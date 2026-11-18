@@ -1,5 +1,6 @@
 """Unit tests for the TORQ CODE Web Dashboard."""
 
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
@@ -72,3 +73,38 @@ def test_ui_task_execution_api(test_client, tmp_path):
         data = response.json()
         assert data["phase"] == "completed"
         assert data["final_report"] == "Web task completed successfully."
+
+
+def test_ui_task_execution_modes(test_client: TestClient, tmp_path: Path) -> None:
+    """Verify that different execution modes are properly dispatched."""
+    from torq_code.agent.memory import ExecutionMode
+
+    for mode in [ExecutionMode.ASK, ExecutionMode.PLAN, ExecutionMode.AGENT]:
+        mock_state = RunState(
+            task="Mode test",
+            workspace_root=str(tmp_path),
+            mode=mode,
+            phase=RunPhase.COMPLETED,
+            final_report=f"Report for {mode.value}",
+        )
+
+        with patch("torq_code.ui.app.AgentController.execute_task", new_callable=AsyncMock) as mock_exec:
+            mock_exec.return_value = mock_state
+            res = test_client.post(
+                "/api/task",
+                json={"task": "Mode test", "mode": mode.value, "offline": True},
+            )
+            assert res.status_code == 200
+            data = res.json()
+            assert data["mode"] == mode.value
+            assert "working_memory" in data
+
+
+def test_ui_html_contains_modes(test_client: TestClient) -> None:
+    """Verify that HTML dashboard renders the 3 mode selector buttons."""
+    res = test_client.get("/")
+    assert res.status_code == 200
+    assert "mode-ask-btn" in res.text
+    assert "mode-plan-btn" in res.text
+    assert "mode-agent-btn" in res.text
+    assert "Working Memory" in res.text
