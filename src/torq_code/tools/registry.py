@@ -156,6 +156,8 @@ def create_default_registry() -> ToolRegistry:
         ApplyPatchTool,
         CreateDirectoryTool,
         CreateFileTool,
+        DeleteDirectoryRecursiveTool,
+        DeleteDirectoryTool,
         DeleteFileTool,
         EditFileTool,
         RenameFileTool,
@@ -180,6 +182,8 @@ def create_default_registry() -> ToolRegistry:
     registry.register(RenameFileTool())
     registry.register(CreateDirectoryTool())
     registry.register(DeleteFileTool())
+    registry.register(DeleteDirectoryTool())
+    registry.register(DeleteDirectoryRecursiveTool())
     registry.register(RunPytestTool())
     registry.register(RunPythonCompileTool())
     return registry

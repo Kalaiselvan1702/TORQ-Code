@@ -161,8 +161,12 @@ class RunState(BaseModel):
                 "edit_file": "File modified",
                 "write_file": "File updated",
                 "apply_patch": "Patch applied",
+                "rename_file": "File renamed",
                 "modify": "File modified",
                 "delete": "File deleted",
+                "delete_file": "File deleted",
+                "delete_directory": "Directory deleted",
+                "delete_directory_recursive": "Directory deleted (recursive)",
                 "new": "File created",
             }
             summary = labels.get(change_type, f"File {change_type}")

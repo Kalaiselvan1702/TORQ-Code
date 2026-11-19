@@ -173,6 +173,32 @@ class WorkspaceSnapshotManager:
                             "content": snap_content,
                         })
 
+        # 2. Scan original workspace for deleted files
+        for root, dirs, files in os.walk(ws_root):
+            dirs[:] = [d for d in dirs if d != ".torq" and not is_excluded_dir(d)]
+            rel_dir = Path(root).relative_to(ws_root)
+
+            for f in files:
+                orig_file = Path(root) / f
+                if is_secret_path(orig_file) or is_binary_file(orig_file):
+                    continue
+                snap_file = sdir / rel_dir / f
+                rel_path = str(rel_dir / f).replace("\\", "/")
+                if rel_path.startswith("./"):
+                    rel_path = rel_path[2:]
+
+                if not snap_file.exists():
+                    # File was deleted in snapshot
+                    orig_content = orig_file.read_text(encoding="utf-8", errors="replace")
+                    diff_lines = [f"-{line}" for line in orig_content.splitlines()]
+                    diff = f"--- a/{rel_path}\n+++ /dev/null\n@@ -1,{len(diff_lines)} +0,0 @@\n" + "\n".join(diff_lines)
+                    changes.append({
+                        "path": rel_path,
+                        "change_type": "deleted",
+                        "diff": diff,
+                        "content": None,
+                    })
+
         return changes
 
     @classmethod
@@ -189,6 +215,8 @@ class WorkspaceSnapshotManager:
     @classmethod
     def apply_snapshot(cls, run_id: str, workspace_root: str) -> list[str]:
         """Apply approved snapshot changes to the real workspace and clean up snapshot."""
+        import stat
+
         ws_root = Path(workspace_root).resolve()
         sdir = cls.get_snapshot_dir(run_id, workspace_root)
 
@@ -198,7 +226,51 @@ class WorkspaceSnapshotManager:
         changes = cls.get_pending_changes(run_id, workspace_root)
         applied_files: list[str] = []
 
-        for ch in changes:
+        # 1. First: Apply deletions to real workspace (child files first)
+        deleted_changes = [ch for ch in changes if ch["change_type"] == "deleted"]
+        for ch in deleted_changes:
+            rel_path = ch["path"]
+            dst_file = ws_root / rel_path
+            if dst_file.exists() and dst_file.is_file():
+                try:
+                    dst_file.unlink()
+                except PermissionError:
+                    os.chmod(dst_file, stat.S_IWRITE)
+                    dst_file.unlink()
+                applied_files.append(rel_path)
+
+        # 2. Second: Remove deleted directories from real workspace (deepest first)
+        dirs_to_clean: list[Path] = []
+        for root, dirs, _ in os.walk(ws_root):
+            dirs[:] = [d for d in dirs if d != ".torq" and not is_excluded_dir(d)]
+            for d in dirs:
+                orig_dir = Path(root) / d
+                rel_d = orig_dir.relative_to(ws_root)
+                snap_d = sdir / rel_d
+                if not snap_d.exists():
+                    dirs_to_clean.append(orig_dir)
+
+        # Sort deepest directories first (leaf to root)
+        dirs_to_clean.sort(key=lambda p: len(p.parts), reverse=True)
+        for orig_dir in dirs_to_clean:
+            if orig_dir.exists():
+                try:
+                    if not any(orig_dir.iterdir()):
+                        orig_dir.rmdir()
+                        rel_str = str(orig_dir.relative_to(ws_root)).replace("\\", "/") + "/"
+                        if rel_str not in applied_files:
+                            applied_files.append(rel_str)
+                    else:
+                        shutil.rmtree(orig_dir, ignore_errors=True)
+                        rel_str = str(orig_dir.relative_to(ws_root)).replace("\\", "/") + "/"
+                        if rel_str not in applied_files:
+                            applied_files.append(rel_str)
+                except Exception as e:
+                    logger.warning("Could not remove deleted directory %s: %s", orig_dir, e)
+
+        # 3. Third: Apply new and modified files from snapshot
+        add_mod_changes = [ch for ch in changes if ch["change_type"] in ("new", "modified")]
+        for ch in add_mod_changes:
             rel_path = ch["path"]
             src_file = sdir / rel_path
             dst_file = ws_root / rel_path
@@ -208,9 +280,25 @@ class WorkspaceSnapshotManager:
                 shutil.copy2(src_file, dst_file)
                 applied_files.append(rel_path)
 
-        # Archive/remove snapshot directory after successful application
+        # 4. Fourth: Ensure any newly created empty directories in snapshot are created in workspace
+        for root, dirs, _ in os.walk(sdir):
+            dirs[:] = [d for d in dirs if d != ".torq_meta" and not is_excluded_dir(d)]
+            for d in dirs:
+                snap_dir = Path(root) / d
+                rel_dir = snap_dir.relative_to(sdir)
+                dst_dir = ws_root / rel_dir
+                dst_dir.mkdir(parents=True, exist_ok=True)
+
+        # 5. Archive/remove snapshot directory after successful application
+        def _handle_remove_readonly(func, path, exc_info):
+            try:
+                os.chmod(path, stat.S_IWRITE)
+                func(path)
+            except Exception:
+                pass
+
         try:
-            shutil.rmtree(sdir, ignore_errors=True)
+            shutil.rmtree(sdir, onerror=_handle_remove_readonly)
         except Exception as e:
             logger.warning("Failed to clean up snapshot %s after applying: %s", sdir, e)
 
@@ -220,10 +308,19 @@ class WorkspaceSnapshotManager:
     @classmethod
     def discard_snapshot(cls, run_id: str, workspace_root: str) -> None:
         """Discard all unapproved changes in the snapshot without touching the real workspace."""
+        import stat
+
         sdir = cls.get_snapshot_dir(run_id, workspace_root)
         if sdir.exists() and sdir.is_dir():
+            def _handle_remove_readonly(func, path, exc_info):
+                try:
+                    os.chmod(path, stat.S_IWRITE)
+                    func(path)
+                except Exception:
+                    pass
+
             try:
-                shutil.rmtree(sdir, ignore_errors=True)
+                shutil.rmtree(sdir, onerror=_handle_remove_readonly)
                 logger.info("Discarded unapproved snapshot %s for run %s", sdir, run_id)
             except Exception as e:
                 logger.warning("Error discarding snapshot %s: %s", sdir, e)

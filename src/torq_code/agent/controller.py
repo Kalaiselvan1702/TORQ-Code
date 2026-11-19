@@ -107,12 +107,17 @@ Operating Guidelines for AGENT MODE:
    - Identify the files that need to be created or modified.
    - Use `create_file` to write the required packages, modules, entrypoints, and tests.
    - Use `run_pytest` or `run_python_compile` in the Docker sandbox to verify your code.
-5. If tests fail, diagnose and fix the errors promptly. If Docker is offline or unreachable, report the honest status without claiming verification passed.
-6. Response Tone & Style:
+5. When cleaning up or deleting files and directories:
+   - Use `delete_file` to delete an individual file.
+   - Use `delete_directory` to delete an empty directory.
+   - Use `delete_directory_recursive` to delete a non-empty directory or folder structure (with optional `preserve_patterns`).
+   - Never attempt to delete the workspace root or internal `.torq` metadata.
+6. If tests fail, diagnose and fix the errors promptly. If Docker is offline or unreachable, report the honest status without claiming verification passed.
+7. Response Tone & Style:
    - Use professional, concise technical language.
    - Do NOT use decorative emojis (no 🧪, 📝, 🚀, 🏁, 🛠️, 🔄, 🗃️) in headings or prose.
    - Present structured information using markdown tables, lists, and syntax-highlighted code blocks.
-7. When completed, format your final response with clean section headings:
+8. When completed, format your final response with clean section headings:
    - ## Task Execution Report
    - ### 1. Implementation Summary
    - ### 2. Files Created & Modified (Table with File, Description)
@@ -156,6 +161,8 @@ class AgentController:
             "rename_file",
             "create_directory",
             "delete_file",
+            "delete_directory",
+            "delete_directory_recursive",
             "run_pytest",
             "run_python_compile",
         }
@@ -579,14 +586,19 @@ class AgentController:
 
                     # Record file modifications and emit real-time filesystem events
                     if tool_result.artifacts:
+                        is_delete = action.tool_name in {"delete_file", "delete_directory", "delete_directory_recursive"}
+                        is_create = action.tool_name in {"create_file", "create_directory"}
+                        event_type_name = "file.deleted" if is_delete else ("file.created" if is_create else "file.updated")
+                        change_type_name = "deleted" if is_delete else ("new" if is_create else "modified")
+
                         for artifact in tool_result.artifacts:
                             state.record_file_change(artifact, action.tool_name)
                             broadcaster.publish_sync(
                                 state.run_id,
-                                "file.created" if action.tool_name == "create_file" else "file.updated",
+                                event_type_name,
                                 {
                                     "path": artifact,
-                                    "change_type": "new" if action.tool_name == "create_file" else "modified",
+                                    "change_type": change_type_name,
                                     "snapshot_id": state.run_id,
                                     "status": "completed",
                                 },

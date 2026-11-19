@@ -11,8 +11,11 @@ All file operations are confined to the workspace boundary and reject sensitive 
 from __future__ import annotations
 
 import difflib
+import fnmatch
 import os
 from pathlib import Path
+import shutil
+import stat
 from typing import Any
 
 from torq_code.errors import ToolExecutionError, ToolPermissionError, WorkspaceError
@@ -379,23 +382,40 @@ class CreateDirectoryTool(ToolHandler):
             return ToolResult(success=False, output="", error=str(e))
 
 
+def _handle_remove_readonly(func, path, exc_info):
+    """Clear readonly bit and retry file deletion on Windows."""
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except Exception:
+        pass
+
+
+def _is_protected_path(rel_path: str) -> bool:
+    """Check if the path targets protected metadata or environment directories."""
+    norm = rel_path.strip().replace("\\", "/").strip("/")
+    parts = norm.split("/")
+    protected = {".torq", ".git", ".venv", ".env"}
+    return any(p in protected for p in parts)
+
+
 class DeleteFileTool(ToolHandler):
-    """Tool to safely delete a file or directory within workspace."""
+    """Tool to safely delete a single file within the workspace."""
 
     def get_metadata(self) -> ToolMetadata:
         return ToolMetadata(
             name="delete_file",
-            description="Delete a file or empty directory in the workspace. Requires human approval.",
+            description="Delete a single file in the workspace. Cannot delete directories.",
             parameters={
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Relative path of file or directory to delete.",
+                        "description": "Relative path of the single file to delete.",
                     },
                     "recursive": {
                         "type": "boolean",
-                        "description": "If deleting a non-empty directory, set to true.",
+                        "description": "If true and path is a directory, recursively deletes it (legacy compatibility).",
                         "default": False,
                     },
                 },
@@ -410,28 +430,227 @@ class DeleteFileTool(ToolHandler):
         rel_path = arguments.get("path", "")
         recursive = arguments.get("recursive", False)
 
-        if not rel_path or rel_path in (".", "/", "\\"):
+        if not rel_path or rel_path.strip() in (".", "/", "\\", ""):
             return ToolResult(success=False, output="", error="Cannot delete the workspace root.")
 
-        try:
-            import shutil
+        if _is_protected_path(rel_path):
+            return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
 
+        try:
             target = validate_workspace_access(workspace_root, rel_path)
             if not target.exists():
                 return ToolResult(success=False, output="", error=f"Path '{rel_path}' does not exist.")
 
             if target.is_dir():
                 if recursive:
-                    shutil.rmtree(target)
+                    shutil.rmtree(target, onerror=_handle_remove_readonly)
+                    return ToolResult(
+                        success=True,
+                        output=f"Successfully deleted directory '{rel_path}' recursively.",
+                        artifacts=[rel_path],
+                    )
                 else:
-                    target.rmdir()
-            else:
+                    return ToolResult(
+                        success=False,
+                        output="",
+                        error=(
+                            f"Cannot delete '{rel_path}' with delete_file because it is a directory. "
+                            "Use delete_directory for empty directories or delete_directory_recursive for directories with contents."
+                        ),
+                    )
+
+            try:
+                target.unlink()
+            except PermissionError:
+                os.chmod(target, stat.S_IWRITE)
                 target.unlink()
 
             return ToolResult(
                 success=True,
-                output=f"Successfully deleted '{rel_path}'.",
+                output=f"Successfully deleted file '{rel_path}'.",
                 artifacts=[rel_path],
             )
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))
+
+
+class DeleteDirectoryTool(ToolHandler):
+    """Tool to safely delete an empty directory within the workspace."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="delete_directory",
+            description="Delete an empty directory within the workspace. For non-empty directories, use delete_directory_recursive.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the empty directory to delete.",
+                    },
+                },
+                "required": ["path"],
+            },
+            permission=PermissionCategory.DANGEROUS,
+            requires_approval=True,
+            is_safe_to_retry=False,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        rel_path = arguments.get("path", "")
+
+        if not rel_path or rel_path.strip() in (".", "/", "\\", ""):
+            return ToolResult(success=False, output="", error="Cannot delete the workspace root.")
+
+        if _is_protected_path(rel_path):
+            return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
+
+        try:
+            target = validate_workspace_access(workspace_root, rel_path)
+            if not target.exists():
+                return ToolResult(success=False, output="", error=f"Directory '{rel_path}' does not exist.")
+
+            if not target.is_dir():
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=f"Cannot delete '{rel_path}' with delete_directory because it is a file. Use delete_file instead.",
+                )
+
+            contents = list(target.iterdir())
+            if contents:
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=(
+                        f"Directory '{rel_path}' is not empty ({len(contents)} item(s) found). "
+                        "Use delete_directory_recursive to delete non-empty directories."
+                    ),
+                )
+
+            target.rmdir()
+            return ToolResult(
+                success=True,
+                output=f"Successfully deleted empty directory '{rel_path}'.",
+                artifacts=[rel_path],
+            )
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))
+
+
+class DeleteDirectoryRecursiveTool(ToolHandler):
+    """Tool to safely delete a directory and all its contents with optional preservation patterns."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="delete_directory_recursive",
+            description="Recursively delete a directory and all its contents in the workspace. Supports optional preserve_patterns to keep specific files.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the directory to recursively delete.",
+                    },
+                    "preserve_patterns": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of glob patterns or file names to preserve from deletion (e.g. ['calculator.py', '*.md']).",
+                    },
+                },
+                "required": ["path"],
+            },
+            permission=PermissionCategory.DANGEROUS,
+            requires_approval=True,
+            is_safe_to_retry=False,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        rel_path = arguments.get("path", "")
+        preserve_patterns = arguments.get("preserve_patterns") or []
+
+        if not rel_path or rel_path.strip() in (".", "/", "\\", ""):
+            return ToolResult(success=False, output="", error="Cannot delete the workspace root.")
+
+        if _is_protected_path(rel_path):
+            return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
+
+        try:
+            target = validate_workspace_access(workspace_root, rel_path)
+            if not target.exists():
+                return ToolResult(success=False, output="", error=f"Path '{rel_path}' does not exist.")
+
+            if not target.is_dir():
+                # Target is a single file
+                try:
+                    target.unlink()
+                except PermissionError:
+                    os.chmod(target, stat.S_IWRITE)
+                    target.unlink()
+                return ToolResult(
+                    success=True,
+                    output=f"Successfully deleted '{rel_path}'.",
+                    artifacts=[rel_path],
+                )
+
+            if preserve_patterns:
+                # Walk all files inside target and delete only non-preserved ones
+                preserved_count = 0
+                deleted_count = 0
+
+                for root, dirs, files in os.walk(target, topdown=False):
+                    for f in files:
+                        file_path = Path(root) / f
+                        rel_file = str(file_path.relative_to(target)).replace("\\", "/")
+                        file_name = file_path.name
+
+                        should_preserve = any(
+                            fnmatch.fnmatch(file_name, pat) or fnmatch.fnmatch(rel_file, pat)
+                            for pat in preserve_patterns
+                        )
+
+                        if should_preserve:
+                            preserved_count += 1
+                        else:
+                            try:
+                                file_path.unlink()
+                            except PermissionError:
+                                os.chmod(file_path, stat.S_IWRITE)
+                                file_path.unlink()
+                            deleted_count += 1
+
+                    # Remove empty subdirectories
+                    for d in dirs:
+                        dir_path = Path(root) / d
+                        try:
+                            if not any(dir_path.iterdir()):
+                                dir_path.rmdir()
+                        except Exception:
+                            pass
+
+                # If the root target directory is now empty, remove it as well
+                if not any(target.iterdir()):
+                    target.rmdir()
+                    return ToolResult(
+                        success=True,
+                        output=f"Successfully deleted directory '{rel_path}' recursively ({deleted_count} files deleted).",
+                        artifacts=[rel_path],
+                    )
+                else:
+                    return ToolResult(
+                        success=True,
+                        output=(
+                            f"Cleaned directory '{rel_path}': deleted {deleted_count} file(s), "
+                            f"preserved {preserved_count} file(s) matching {preserve_patterns}."
+                        ),
+                        artifacts=[rel_path],
+                    )
+            else:
+                shutil.rmtree(target, onerror=_handle_remove_readonly)
+                return ToolResult(
+                    success=True,
+                    output=f"Successfully deleted directory '{rel_path}' and all contents.",
+                    artifacts=[rel_path],
+                )
         except Exception as e:
             return ToolResult(success=False, output="", error=str(e))

@@ -1689,6 +1689,19 @@
           if (counter) counter.textContent = appState.files.length;
           renderFileTree(appState.files);
         }
+      } else if (ev.event_type === 'file.deleted') {
+        const filePath = ev.data.path;
+        if (filePath) {
+          const prefix = filePath.endsWith('/') ? filePath : filePath + '/';
+          appState.files = appState.files.filter(f => f !== filePath && !f.startsWith(prefix) && f !== prefix);
+          if (!appState.pendingChanges) appState.pendingChanges = {};
+          appState.pendingChanges[filePath] = 'deleted';
+          const counter = $('files-counter');
+          if (counter) counter.textContent = appState.files.length;
+          renderFileTree(appState.files);
+        }
+      } else if (ev.event_type === 'workspace.changes_approved' || ev.event_type === 'workspace.changes_discarded') {
+        fetchFiles(false);
       } else if (ev.event_type === 'checklist.updated') {
         if (ev.data && ev.data.tasks) {
           appState.activeChecklist = ev.data.tasks;

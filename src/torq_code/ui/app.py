@@ -818,6 +818,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 raise HTTPException(status_code=400, detail=f"File '{req.path}' already exists.")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(req.content, encoding="utf-8")
+            _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "created", "path": req.path}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -828,6 +829,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         try:
             target = resolve_safe_path(state_store["ws_root"], req.path)
             target.mkdir(parents=True, exist_ok=True)
+            _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "created", "path": req.path}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -844,6 +846,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 raise HTTPException(status_code=400, detail=f"Target '{req.target}' already exists.")
             dst.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dst)
+            _on_fs_change({"event": "fs_changed", "source": req.source, "target": req.target})
             return {"status": "renamed", "source": req.source, "target": req.target}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -853,15 +856,36 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         """Delete a file or directory safely in workspace."""
         if not path or path in (".", "/", "\\"):
             raise HTTPException(status_code=400, detail="Cannot delete workspace root.")
+        
+        # Protect metadata and environment directories
+        norm = path.strip().replace("\\", "/").strip("/")
+        parts = norm.split("/")
+        if any(p in {".torq", ".git", ".venv", ".env"} for p in parts):
+            raise HTTPException(status_code=400, detail=f"Cannot delete protected path '{path}'.")
+
         try:
             import shutil
+            import stat
+
+            def _handle_remove_readonly(func, p, exc_info):
+                try:
+                    os.chmod(p, stat.S_IWRITE)
+                    func(p)
+                except Exception:
+                    pass
+
             target = validate_workspace_access(state_store["ws_root"], path)
             if not target.exists():
                 raise HTTPException(status_code=404, detail="Path not found.")
             if target.is_dir():
-                shutil.rmtree(target)
+                shutil.rmtree(target, onerror=_handle_remove_readonly)
             else:
-                target.unlink()
+                try:
+                    target.unlink()
+                except PermissionError:
+                    os.chmod(target, stat.S_IWRITE)
+                    target.unlink()
+            _on_fs_change({"event": "fs_changed", "path": path})
             return {"status": "deleted", "path": path}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -872,6 +896,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         try:
             target = validate_workspace_access(state_store["ws_root"], req.path)
             target.write_text(req.content, encoding="utf-8")
+            _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "saved", "path": req.path}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -1224,6 +1249,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "workspace.changes_approved",
             {"run_id": run_id, "applied_files": applied},
         )
+        _on_fs_change({"event": "fs_changed", "applied_files": applied})
         return {
             "status": "approved",
             "run_id": run_id,
