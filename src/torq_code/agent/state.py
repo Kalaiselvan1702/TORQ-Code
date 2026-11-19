@@ -155,7 +155,17 @@ class RunState(BaseModel):
         self.changed_files.append(record)
         self.record_event(EventType.FILE_CHANGED, {"path": path, "change_type": change_type})
         if self.working_memory:
-            summary = f"File {change_type}d"
+            labels = {
+                "create_file": "File created",
+                "create_directory": "Directory created",
+                "edit_file": "File modified",
+                "write_file": "File updated",
+                "apply_patch": "Patch applied",
+                "modify": "File modified",
+                "delete": "File deleted",
+                "new": "File created",
+            }
+            summary = labels.get(change_type, f"File {change_type}")
             if diff:
                 line_count = len(diff.splitlines())
                 summary += f" ({line_count} diff lines)"

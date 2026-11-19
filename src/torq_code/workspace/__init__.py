@@ -44,7 +44,7 @@ EXCLUDED_DIRS: set[str] = {
     "node_modules", "__pycache__", ".mypy_cache",
     ".pytest_cache", ".ruff_cache", ".tox",
     "dist", "build", ".eggs", "htmlcov",
-    ".next", ".nuxt", ".output",
+    ".next", ".nuxt", ".output", ".torq",
 }
 
 # Binary/unsupported file extensions

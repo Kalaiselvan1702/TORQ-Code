@@ -224,6 +224,62 @@ class ExecutionPlanTracker(BaseModel):
 
         return updated
 
+    def reconcile_at_completion(
+        self,
+        changed_files: list[Any],
+        working_memory: Optional[Any] = None,
+    ) -> list[ChecklistTask]:
+        """Reconcile all task statuses against verified file creations and sandbox executions."""
+        created_paths = set()
+        for f in changed_files:
+            path_val = f.path if hasattr(f, "path") else (f.get("path") if isinstance(f, dict) else str(f))
+            created_paths.add(path_val.replace("\\", "/"))
+
+        # Check sandbox verification records
+        sandbox_verifications = getattr(working_memory, "verifications", []) if working_memory else []
+        tests_passed = any(getattr(v, "passed", False) for v in sandbox_verifications)
+        tests_failed = any(not getattr(v, "passed", False) for v in sandbox_verifications)
+
+        updated: list[ChecklistTask] = []
+        for task in self.tasks:
+            if task.status == TaskStatus.COMPLETED:
+                continue
+
+            t_lower = task.title.lower()
+
+            # 1. Direct file matches
+            matching_files = [
+                cp for cp in created_paths
+                if any(cp.endswith(tf) or tf.endswith(cp) for tf in task.target_files)
+                or (task.title and len(cp.split("/")[-1].split(".")[0]) > 3 and cp.split("/")[-1].split(".")[0].lower() in t_lower)
+            ]
+
+            # 2. Heuristic keywords match to created files
+            if not matching_files:
+                if ("init" in t_lower or "skeleton" in t_lower) and any("__init__.py" in cp for cp in created_paths):
+                    matching_files.append("__init__.py")
+                elif ("readme" in t_lower or "document" in t_lower) and any("README.md" in cp for cp in created_paths):
+                    matching_files.append("README.md")
+                elif ("cli" in t_lower or "command" in t_lower or "argparse" in t_lower) and any("cli.py" in cp or "__main__.py" in cp for cp in created_paths):
+                    matching_files.append("cli.py")
+                elif ("test" in t_lower or "test_operations" in t_lower) and not ("run" in t_lower or "pytest" in t_lower or "sandbox" in t_lower) and any("test" in cp for cp in created_paths):
+                    matching_files.append("tests")
+                elif ("operation" in t_lower or "math" in t_lower or "arithmetic" in t_lower or "add" in t_lower or "function" in t_lower) and any("operations.py" in cp or "core.py" in cp for cp in created_paths):
+                    matching_files.append("operations.py")
+
+            if matching_files:
+                task.complete(f"Files verified on disk: {', '.join(matching_files)}")
+                updated.append(task)
+            elif "pytest" in t_lower or "sandbox" in t_lower or "run test" in t_lower or "test suite" in t_lower:
+                if tests_passed:
+                    task.complete("Sandbox verification passed")
+                    updated.append(task)
+                elif tests_failed or sandbox_verifications:
+                    task.fail("Sandbox verification failed or Docker was unreachable")
+                    updated.append(task)
+
+        return updated
+
     def to_markdown_summary(self) -> str:
         """Render clean checklist summary for display or prompt injection."""
         lines = []

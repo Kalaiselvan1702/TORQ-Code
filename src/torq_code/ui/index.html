@@ -6,6 +6,8 @@
   <title>TORQ CODE — Autonomous Local Coding Agent</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1341,20 +1343,33 @@
         const pre = codeBlock.parentElement;
         const className = codeBlock.className || '';
         const match = className.match(/language-(\w+)/);
-        const language = match ? match[1] : 'code';
+        const language = match ? match[1].toLowerCase() : '';
         const codeText = codeBlock.textContent || '';
+
+        let highlighted = escapeHtml(codeText);
+        if (window.hljs) {
+          try {
+            if (language && hljs.getLanguage(language)) {
+              highlighted = hljs.highlight(codeText, { language }).value;
+            } else {
+              highlighted = hljs.highlightAuto(codeText).value;
+            }
+          } catch (e) {
+            highlighted = escapeHtml(codeText);
+          }
+        }
 
         const container = document.createElement('div');
         container.className = 'code-box';
         container.innerHTML = `
           <div class="code-box-header">
-            <span class="font-bold uppercase tracking-wider text-[10px] text-text-muted">${language}</span>
+            <span class="font-bold uppercase tracking-wider text-[10px] text-text-muted font-mono">${escapeHtml(language || 'code')}</span>
             <button class="code-box-copy" onclick="copyCode(this)">
               <i class="fa-regular fa-copy"></i>
               <span>Copy</span>
             </button>
           </div>
-          <pre><code class="${className}">${escapeHtml(codeText)}</code></pre>
+          <pre><code class="hljs ${className}">${highlighted}</code></pre>
         `;
         pre.parentNode.replaceChild(container, pre);
       });
@@ -1366,10 +1381,10 @@
       const code = btn.closest('.code-box').querySelector('code').textContent;
       try {
         await navigator.clipboard.writeText(code);
-        btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald"></i><span class="text-accent-emerald">Copied</span>';
+        btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald"></i><span class="text-accent-emerald font-semibold">Copied!</span>';
         setTimeout(() => {
           btn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Copy</span>';
-        }, 2000);
+        }, 1800);
       } catch (err) {}
     }
 
@@ -2581,7 +2596,56 @@
       closeModelPopover();
     }
 
-    async function openModelPopover(e) {
+    const DEFAULT_CACHED_MODELS = [
+      { id: 'gemini', name: 'Gemini 3.8 Flash', description: 'Primary cloud inference provider for complex coding tasks.', configured: true },
+      { id: 'groq', name: 'Groq Free (openai/gpt-oss-120b)', description: 'Ultra-fast secondary cloud inference provider.', configured: true },
+      { id: 'ollama', name: 'Ollama Local (qwen2.5-coder:7b)', description: 'Local offline inference runner with zero cloud context sharing.', configured: true }
+    ];
+
+    function renderModelOptionsList(models) {
+      const list = $('models-options-list');
+      if (!list) return;
+      list.innerHTML = '';
+      (models || []).forEach(m => {
+        const item = document.createElement('div');
+        item.className = `p-2.5 rounded-xl border cursor-pointer transition ${
+          m.configured ? 'hover:bg-white/[0.04] border-white/[0.06]' : 'opacity-40 border-dashed border-white/[0.04] cursor-not-allowed'
+        }`;
+        item.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-text-primary flex items-center space-x-1.5">
+              <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-600'}"></span>
+              <span class="font-sans">${escapeHtml(m.name)}</span>
+            </span>
+            <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${m.configured ? 'Ready' : 'Not Set'}</span>
+          </div>
+          <div class="text-[10px] text-text-muted mt-1 leading-snug font-sans">${escapeHtml(m.description || '')}</div>
+        `;
+        if (m.configured) {
+          item.onclick = (evt) => {
+            evt.stopPropagation();
+            selectProvider(m.id, m.name);
+          };
+        }
+        list.appendChild(item);
+      });
+    }
+
+    async function prefetchModels() {
+      try {
+        const res = await fetch('/api/models');
+        const data = await res.json();
+        if (data && data.models && data.models.length) {
+          appState.models = data.models;
+          const popover = $('model-popover');
+          if (popover && !popover.classList.contains('hidden')) {
+            renderModelOptionsList(appState.models);
+          }
+        }
+      } catch (err) {}
+    }
+
+    function openModelPopover(e) {
       e.stopPropagation();
       const popover = $('model-popover');
       if (!popover) return;
@@ -2593,40 +2657,11 @@
 
       modelPopoverTrigger = e.currentTarget;
 
-      try {
-        const res = await fetch('/api/models');
-        const data = await res.json();
-        appState.models = data.models || [];
-        
-        const list = $('models-options-list');
-        list.innerHTML = '';
-        appState.models.forEach(m => {
-          const item = document.createElement('div');
-          item.className = `p-2.5 rounded-xl border cursor-pointer transition ${
-            m.configured ? 'hover:bg-white/[0.04] border-white/[0.06]' : 'opacity-40 border-dashed border-white/[0.04] cursor-not-allowed'
-          }`;
-          item.innerHTML = `
-            <div class="flex items-center justify-between">
-              <span class="font-medium text-text-primary flex items-center space-x-1.5">
-                <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-600'}"></span>
-                <span class="font-sans">${escapeHtml(m.name)}</span>
-              </span>
-              <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${m.configured ? 'Ready' : 'Not Set'}</span>
-            </div>
-            <div class="text-[10px] text-text-muted mt-1 leading-snug font-sans">${escapeHtml(m.description)}</div>
-          `;
-          if (m.configured) {
-            item.onclick = (evt) => {
-              evt.stopPropagation();
-              selectProvider(m.id);
-              closeModelPopover();
-            };
-          }
-          list.appendChild(item);
-        });
-      } catch (err) {}
+      // 1. Instant zero-latency render using cached models or fallback
+      const modelsToRender = (appState.models && appState.models.length) ? appState.models : DEFAULT_CACHED_MODELS;
+      renderModelOptionsList(modelsToRender);
 
-      // Measure dimensions
+      // 2. Measure & display immediately without blocking on HTTP requests
       popover.style.visibility = 'hidden';
       popover.classList.remove('hidden');
 
@@ -2658,17 +2693,33 @@
         document.addEventListener('keydown', handleModelPopoverKeydown);
         window.addEventListener('resize', closeModelPopover);
       }, 0);
+
+      // 3. Refresh models list asynchronously in background
+      prefetchModels();
     }
 
-    async function selectProvider(providerId) {
-      try {
-        await fetch('/api/models/select', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider: providerId }),
-        });
+    function selectProvider(providerId, displayName) {
+      // 1. Immediate UI update with 0ms delay
+      if (displayName) {
+        const nameEl = $('active-model-name');
+        if (nameEl) nameEl.textContent = displayName;
+      } else if (providerId === 'gemini') {
+        $('active-model-name').textContent = 'Gemini 3.8 Flash';
+      } else if (providerId === 'groq') {
+        $('active-model-name').textContent = 'Groq Free (openai/gpt-oss-120b)';
+      } else if (providerId === 'ollama') {
+        $('active-model-name').textContent = 'Ollama Local (qwen2.5-coder:7b)';
+      }
+      closeModelPopover();
+
+      // 2. Background asynchronous dispatch
+      fetch('/api/models/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerId }),
+      }).then(() => {
         fetchStatus();
-      } catch (err) {}
+      }).catch(() => {});
     }
 
     // Offline Mode Confirmation & Management
@@ -3035,7 +3086,39 @@
       }
     });
 
+    // Real-Time Workspace Filesystem Watcher SSE Stream
+    let workspaceEventSource = null;
+    let workspaceSyncTimeout = null;
+
+    function initWorkspaceWatcherStream() {
+      if (workspaceEventSource) {
+        workspaceEventSource.close();
+        workspaceEventSource = null;
+      }
+      try {
+        workspaceEventSource = new EventSource('/api/workspace/stream');
+        workspaceEventSource.onmessage = (e) => {
+          try {
+            const payload = JSON.parse(e.data);
+            if (payload && (payload.event === 'fs_changed' || payload.event === 'workspace_switched')) {
+              if (workspaceSyncTimeout) clearTimeout(workspaceSyncTimeout);
+              workspaceSyncTimeout = setTimeout(() => {
+                fetchFiles(false);
+              }, 150);
+            }
+          } catch (err) {}
+        };
+        workspaceEventSource.onerror = () => {
+          // EventSource will automatically attempt reconnection
+        };
+      } catch (err) {
+        console.warn('Workspace watcher SSE stream initialization skipped:', err);
+      }
+    }
+
     // App Boot
+    initWorkspaceWatcherStream();
+    prefetchModels();
     fetchStatus();
     fetchProjects();
     fetchFiles();

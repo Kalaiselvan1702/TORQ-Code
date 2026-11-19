@@ -27,6 +27,7 @@ from torq_code.providers.ollama_runtime import OllamaRuntimeManager
 from torq_code.tools.registry import create_default_registry
 from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
 from torq_code.workspace.snapshot import WorkspaceSnapshotManager
+from torq_code.workspace.watcher import WorkspaceWatcher
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +237,20 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             asyncio.create_task(OllamaRuntimeManager.get_instance().ensure_running(timeout=4.0))
         except Exception as e:
             logger.warning("Ollama background launch task error: %s", e)
+
+        # Start real-time filesystem watcher for active workspace
+        try:
+            WorkspaceWatcher.get_instance().start(state_store["ws_root"])
+        except Exception as e:
+            logger.warning("Failed to start initial workspace watcher: %s", e)
+
         yield
+
+        # Cleanup watcher on shutdown
+        try:
+            WorkspaceWatcher.get_instance().stop()
+        except Exception:
+            pass
 
     app = FastAPI(title="TORQ CODE Dashboard", version="0.1.0", lifespan=lifespan)
     settings = settings or Settings()
@@ -257,6 +271,18 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     # Active running tasks registry for instant cancellation
     active_runs: dict[str, dict[str, Any]] = {}
+
+    # Real-time workspace filesystem subscriber queues
+    workspace_subscribers: list[asyncio.Queue] = []
+
+    def _on_fs_change(event_data: dict[str, Any]) -> None:
+        for q in list(workspace_subscribers):
+            try:
+                q.put_nowait(event_data)
+            except Exception:
+                pass
+
+    WorkspaceWatcher.get_instance().add_listener(_on_fs_change)
 
     # Initialize Knowledge Base
     def _get_knowledge_base() -> CommonKnowledgeBase:
@@ -481,6 +507,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
         if req.set_active:
             state_store["ws_root"] = target_str
+            WorkspaceWatcher.get_instance().switch_workspace(target_str)
+            _on_fs_change({"event": "workspace_switched", "workspace_root": target_str})
             sessions_store.clear()
             sessions_store["session-1"] = {
                 "id": "session-1",
@@ -591,6 +619,35 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
+    @app.get("/api/workspace/stream")
+    async def stream_workspace_events():
+        """SSE endpoint streaming real-time workspace filesystem updates."""
+        queue: asyncio.Queue = asyncio.Queue()
+        workspace_subscribers.append(queue)
+
+        async def event_generator():
+            try:
+                # Initial handshake event
+                yield f"data: {json.dumps({'event': 'connected', 'workspace_root': state_store['ws_root']})}\n\n"
+                while True:
+                    ev = await queue.get()
+                    yield f"data: {json.dumps(ev)}\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                if queue in workspace_subscribers:
+                    workspace_subscribers.remove(queue)
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.post("/api/workspace/switch")
     async def switch_workspace(req: WorkspaceSwitchRequest) -> dict[str, Any]:
         """Switch active workspace directory."""
@@ -599,6 +656,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             raise HTTPException(status_code=400, detail=f"Directory '{req.path}' does not exist.")
         
         state_store["ws_root"] = str(target)
+        WorkspaceWatcher.get_instance().switch_workspace(str(target))
+        _on_fs_change({"event": "workspace_switched", "workspace_root": str(target)})
         if str(target) not in state_store["recent_workspaces"]:
             state_store["recent_workspaces"].insert(0, str(target))
             state_store["recent_workspaces"] = state_store["recent_workspaces"][:10]
@@ -987,11 +1046,26 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
         # Retrieve existing session working memory if any
         initial_wm: Optional[WorkingMemory] = None
-        if session["working_memory"]:
-            try:
-                initial_wm = WorkingMemory.model_validate(session["working_memory"])
-            except Exception:
-                initial_wm = None
+        if req.mode == ExecutionMode.ASK:
+            # ASK mode uses existing session memory as read-only context without overwriting task goal
+            if session.get("working_memory"):
+                try:
+                    initial_wm = WorkingMemory.model_validate(session["working_memory"])
+                except Exception:
+                    initial_wm = None
+        elif is_resume_intent(req.task):
+            # Resuming an ongoing paused task
+            if session.get("working_memory"):
+                try:
+                    initial_wm = WorkingMemory.model_validate(session["working_memory"])
+                except Exception:
+                    initial_wm = None
+        elif req.mode in (ExecutionMode.AGENT, ExecutionMode.PLAN):
+            # Starting a new independent Agent/Plan task: initialize clean task-scoped memory
+            initial_wm = WorkingMemory(
+                task_goal=req.task,
+                active_mode=req.mode,
+            )
 
         kb = _get_knowledge_base()
         gateway = ModelGateway(task_settings)
@@ -1054,11 +1128,12 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         except Exception:
             pass
 
-        # Update session working memory (persists on completed and paused runs)
+        # Update session working memory (persists on completed and paused runs, protected against Ask mode overwrites)
         if state.working_memory and state.phase != RunPhase.CANCELLED:
-            session["working_memory"] = state.working_memory.model_dump()
-            kb.sync_with_memory(state.working_memory)
-            _save_knowledge_base(kb)
+            if req.mode != ExecutionMode.ASK:
+                session["working_memory"] = state.working_memory.model_dump()
+                kb.sync_with_memory(state.working_memory)
+                _save_knowledge_base(kb)
 
         response_payload = {
             "run_id": state.run_id,
@@ -1125,7 +1200,12 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "workspace.changes_approved",
             {"run_id": run_id, "applied_files": applied},
         )
-        return {"status": "approved", "run_id": run_id, "applied_files": applied}
+        return {
+            "status": "approved",
+            "run_id": run_id,
+            "applied_files": applied,
+            "applied_count": len(applied),
+        }
 
     @app.post("/api/runs/{run_id}/discard")
     async def discard_run_changes(run_id: str) -> dict[str, Any]:
