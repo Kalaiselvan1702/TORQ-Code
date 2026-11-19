@@ -159,6 +159,19 @@ def doctor() -> None:
         else:
             console.print(f"{ICON_FAIL} Ollama not found. Install from https://ollama.com to use offline inference.")
 
+    # Docker Sandbox status
+    from torq_code.execution.docker_manager import DockerHealthManager
+    docker_mgr = DockerHealthManager.get_instance()
+    docker_status = asyncio.run(docker_mgr.check_health())
+    if docker_status.get("available"):
+        console.print(f"{ICON_OK} Docker Sandbox ready — image '{docker_status.get('image')}' on Engine {docker_status.get('engine_version')}")
+    elif docker_status.get("running"):
+        console.print(f"{ICON_WARN} Docker Engine running but sandbox image '{docker_status.get('image')}' is missing")
+    elif docker_status.get("installed"):
+        console.print(f"{ICON_WARN} Docker Desktop is installed but stopped. Start Docker Desktop to enable sandboxed tests.")
+    else:
+        console.print(f"{ICON_FAIL} Docker not found. Install Docker Desktop to enable isolated test execution.")
+
     console.print()
     console.print("[bold green]Doctor check complete.[/]")
 

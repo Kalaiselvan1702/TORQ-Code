@@ -606,7 +606,23 @@ class AgentController:
                             if target:
                                 state.working_memory.add_fact(f"Inspected workspace: {action.tool_name} on '{target}'")
                         elif action.tool_name in {"run_pytest", "run_python_compile"}:
-                            summary_msg = (tool_result.output or tool_result.error or "")[:120].strip()
+                            if tool_result.success:
+                                summary_msg = ""
+                                for line in reversed((tool_result.output or "").splitlines()):
+                                    if "passed" in line or "Syntax check passed" in line:
+                                        summary_msg = line.strip(" =")
+                                        break
+                                if not summary_msg:
+                                    summary_msg = (tool_result.output or "Passed")[:120].strip()
+                            else:
+                                summary_msg = ""
+                                for line in reversed((tool_result.output or "").splitlines()):
+                                    if "failed" in line or "error" in line.lower():
+                                        summary_msg = line.strip(" =")
+                                        break
+                                if not summary_msg:
+                                    summary_msg = (tool_result.error or tool_result.output or "Failed")[:120].strip()
+
                             state.working_memory.record_verification(action.tool_name, tool_result.success, summary_msg)
                             broadcaster.publish_sync(
                                 state.run_id,

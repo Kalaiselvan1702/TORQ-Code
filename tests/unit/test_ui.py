@@ -235,3 +235,30 @@ def test_ui_index_contains_stop_button_and_offline_popover(test_client: TestClie
     assert "stopExecution" in html
     assert "updateSendButtonState" in html
     assert "Stopped by you" in html
+
+
+def test_ui_docker_endpoints(test_client: TestClient) -> None:
+    """Verify Docker status, start, and verification endpoints."""
+    res_status = test_client.get("/api/docker/status")
+    assert res_status.status_code == 200
+    data = res_status.json()
+    assert "status" in data
+    assert "available" in data
+    assert "image" in data
+
+    # Verify endpoint probe
+    res_verify = test_client.post("/api/docker/verify")
+    assert res_verify.status_code == 200
+    assert "success" in res_verify.json()
+
+
+def test_ui_responsive_chat_layout(test_client: TestClient) -> None:
+    """Verify index.html contains responsive wide chat containers and table wrappers."""
+    res = test_client.get("/")
+    assert res.status_code == 200
+    html = res.text
+
+    # Response container width upgrade from fixed max-w-3xl to responsive max-w-[1180px]
+    assert "max-w-[1180px]" in html
+    assert "table-wrapper" in html
+    assert "updateMainContentOffset" in html

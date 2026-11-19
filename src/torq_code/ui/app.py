@@ -21,6 +21,7 @@ from torq_code.agent.events import RunEventBroadcaster
 from torq_code.agent.memory import CommonKnowledgeBase, ExecutionMode, WorkingMemory
 from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import ProviderName, Settings
+from torq_code.execution.docker_manager import DockerHealthManager
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.providers.ollama_runtime import OllamaRuntimeManager
@@ -238,6 +239,12 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         except Exception as e:
             logger.warning("Ollama background launch task error: %s", e)
 
+        # Asynchronously verify Docker health and auto-detect context non-blocking
+        try:
+            asyncio.create_task(DockerHealthManager.get_instance().check_health(force_refresh=True))
+        except Exception as e:
+            logger.warning("Docker health startup check error: %s", e)
+
         # Start real-time filesystem watcher for active workspace
         try:
             WorkspaceWatcher.get_instance().start(state_store["ws_root"])
@@ -338,8 +345,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         live_settings = Settings()
         kb = _get_knowledge_base()
         git_info = _get_git_info(state_store["ws_root"])
-        sandbox_mgr = DockerSandboxManager()
-        is_docker = await sandbox_mgr.is_docker_available()
+        docker_mgr = DockerHealthManager.get_instance()
+        docker_status = await docker_mgr.check_health()
 
         # Check Ollama actual reachability & installed models using runtime manager
         ollama_mgr = OllamaRuntimeManager.get_instance()
@@ -408,16 +415,33 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "active_model": live_settings.ollama_model if active_prov == "ollama" else (
                 live_settings.gemini_model if active_prov == "gemini" else live_settings.groq_model
             ),
-            "docker_sandbox": {
-                "available": is_docker,
-                "image": sandbox_mgr.sandbox_image,
-                "network": "none",
-            },
+            "docker_sandbox": docker_status,
             "knowledge_base": {
                 "facts_count": len(kb.global_facts),
                 "notes_count": len(kb.architecture_notes),
             },
         }
+
+    @app.get("/api/docker/status")
+    async def get_docker_status_endpoint() -> dict[str, Any]:
+        """Return detailed Docker engine and sandbox image readiness status."""
+        docker_mgr = DockerHealthManager.get_instance()
+        return await docker_mgr.check_health(force_refresh=True)
+
+    @app.post("/api/docker/start")
+    async def start_docker_desktop_endpoint() -> dict[str, Any]:
+        """Trigger background startup of Docker Desktop if installed but stopped."""
+        docker_mgr = DockerHealthManager.get_instance()
+        started = await docker_mgr.try_start_docker_desktop()
+        status = await docker_mgr.check_health(force_refresh=True)
+        return {"success": started, "status": status}
+
+    @app.post("/api/docker/verify")
+    async def verify_docker_sandbox_endpoint() -> dict[str, Any]:
+        """Run harmless non-destructive verification probe inside sandbox."""
+        docker_mgr = DockerHealthManager.get_instance()
+        ok, msg = await docker_mgr.run_harmless_verification_job()
+        return {"success": ok, "message": msg}
 
     @app.post("/api/workspace/pick-folder")
     async def pick_folder_endpoint() -> dict[str, Any]:

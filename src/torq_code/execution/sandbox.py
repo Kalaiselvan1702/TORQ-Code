@@ -33,7 +33,7 @@ from torq_code.workspace import is_binary_file, is_excluded_dir, is_secret_path
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SANDBOX_IMAGE = "python:3.11-slim"
+DEFAULT_SANDBOX_IMAGE = "torq-sandbox:latest"
 
 
 class DockerSandboxManager:
@@ -45,13 +45,9 @@ class DockerSandboxManager:
     async def is_docker_available(self) -> bool:
         """Check if Docker daemon is running and reachable."""
         try:
-            proc = await asyncio.create_subprocess_exec(
-                "docker", "info",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, _ = await proc.communicate()
-            return proc.returncode == 0
+            from torq_code.execution.docker_manager import DockerHealthManager
+            health = await DockerHealthManager.get_instance(self.sandbox_image).check_health()
+            return bool(health.get("available"))
         except Exception:
             return False
 
@@ -121,21 +117,19 @@ class DockerSandboxManager:
                 "Ensure Docker Desktop is running before executing sandboxed code."
             )
 
+        from torq_code.execution.docker_manager import DockerHealthManager
+        health = await DockerHealthManager.get_instance(self.sandbox_image).check_health()
+        docker_bin = DockerHealthManager.find_docker_executable() or "docker"
+        effective_image = health.get("image", self.sandbox_image)
+
         orig_root = Path(request.workspace_root).resolve()
         snapshot_dir = self.create_workspace_snapshot(str(orig_root))
 
         start_time = time.monotonic()
         try:
             # Prepare Docker run arguments
-            # Note: on Windows host, path format for Docker volume mount
-            mount_path = str(snapshot_dir).replace("\\", "/")
-            if len(mount_path) > 1 and mount_path[1] == ":":
-                # Convert C:/path to /c/path for Docker CLI compatibility
-                drive_letter = mount_path[0].lower()
-                mount_path = f"/{drive_letter}" + mount_path[2:]
-
             docker_cmd: list[str] = [
-                "docker", "run",
+                docker_bin, "run",
                 "--rm",
                 "-i",
                 "--network", "none" if request.network_disabled else "bridge",
@@ -147,12 +141,16 @@ class DockerSandboxManager:
                 "-w", "/workspace",
             ]
 
-            # Append scrubbed environment variables
-            for k, v in request.environment_variables.items():
+            # Append scrubbed environment variables with default PYTHONPATH=/workspace
+            env_vars = dict(request.environment_variables)
+            if "PYTHONPATH" not in env_vars:
+                env_vars["PYTHONPATH"] = "/workspace"
+
+            for k, v in env_vars.items():
                 docker_cmd.extend(["-e", f"{k}={v}"])
 
             # Sandbox image and command
-            docker_cmd.append(self.sandbox_image)
+            docker_cmd.append(effective_image)
             docker_cmd.extend(request.command)
 
             logger.info("Spawning sandbox container: %s", " ".join(docker_cmd[:6]))
