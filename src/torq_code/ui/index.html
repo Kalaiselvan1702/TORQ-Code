@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TORQ CODE — Antigravity Agent Studio</title>
+  <title>TORQ CODE — Autonomous Local Coding Agent</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -21,19 +21,26 @@
             mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
           },
           colors: {
-            ag: {
-              canvas: '#090a0d',
-              sidebar: '#101115',
+            canvas: '#09090b',
+            sidebar: '#111114',
+            surface: {
               card: '#16171d',
-              cardHover: '#1c1e26',
-              border: 'rgba(255, 255, 255, 0.08)',
-              borderLight: 'rgba(255, 255, 255, 0.12)',
-              text: '#f3f4f6',
-              textMuted: '#9ca3af',
-              textDim: '#6b7280',
-              accent: '#3b82f6',
-              purple: '#a855f7',
-              emerald: '#10b981',
+              cardHover: '#1c1d25',
+              elevated: '#1a1b22',
+              border: '#242630',
+            },
+            text: {
+              primary: '#f4f4f5',
+              secondary: '#a1a1aa',
+              muted: '#71717a',
+            },
+            accent: {
+              steel: '#9bb8d5',
+              sky: '#38bdf8',
+              violet: '#c084fc',
+              emerald: '#34d399',
+              amber: '#fbbf24',
+              rose: '#f87171',
             }
           }
         }
@@ -42,49 +49,49 @@
   </script>
 
   <style>
-    /* Antigravity Custom Scrollbars */
+    /* Sleek Custom Scrollbars */
     ::-webkit-scrollbar { width: 4px; height: 4px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #22242c; border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #323542; }
+    ::-webkit-scrollbar-thumb { background: #242630; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #343746; }
 
-    /* Antigravity Markdown Styling */
-    .prose-antigravity {
+    /* Markdown Styling */
+    .prose-torq {
       font-size: 0.875rem;
       line-height: 1.7;
-      color: #d1d5db;
+      color: #d4d4d8;
     }
-    .prose-antigravity h1, .prose-antigravity h2, .prose-antigravity h3 {
-      color: #f9fafb;
+    .prose-torq h1, .prose-torq h2, .prose-torq h3 {
+      color: #f4f4f5;
       font-weight: 600;
       margin-top: 1.25rem;
       margin-bottom: 0.5rem;
       letter-spacing: -0.015em;
     }
-    .prose-antigravity h1 { font-size: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.35rem; }
-    .prose-antigravity h2 { font-size: 1.05rem; }
-    .prose-antigravity h3 { font-size: 0.95rem; }
-    .prose-antigravity p { margin-bottom: 0.75rem; }
-    .prose-antigravity ul, .prose-antigravity ol { margin-bottom: 0.75rem; padding-left: 1.25rem; }
-    .prose-antigravity ul { list-style-type: disc; }
-    .prose-antigravity ol { list-style-type: decimal; }
-    .prose-antigravity li { margin-bottom: 0.25rem; }
-    .prose-antigravity strong { color: #f9fafb; font-weight: 600; }
+    .prose-torq h1 { font-size: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.35rem; }
+    .prose-torq h2 { font-size: 1.05rem; }
+    .prose-torq h3 { font-size: 0.95rem; }
+    .prose-torq p { margin-bottom: 0.75rem; }
+    .prose-torq ul, .prose-torq ol { margin-bottom: 0.75rem; padding-left: 1.25rem; }
+    .prose-torq ul { list-style-type: disc; }
+    .prose-torq ol { list-style-type: decimal; }
+    .prose-torq li { margin-bottom: 0.25rem; }
+    .prose-torq strong { color: #f4f4f5; font-weight: 600; }
 
-    /* Antigravity Clean Borderless Table */
-    .prose-antigravity table {
+    /* Clean Tables */
+    .prose-torq table {
       width: 100%;
       border-collapse: collapse;
       margin: 1rem 0;
       font-size: 0.8rem;
-      background: #111217;
+      background: #111114;
       border: 1px solid rgba(255, 255, 255, 0.07);
       border-radius: 8px;
       overflow: hidden;
     }
-    .prose-antigravity th {
-      background: #16181f;
-      color: #9ca3af;
+    .prose-torq th {
+      background: #16171d;
+      color: #a1a1aa;
       font-weight: 500;
       text-transform: uppercase;
       font-size: 0.7rem;
@@ -93,20 +100,20 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       text-align: left;
     }
-    .prose-antigravity td {
+    .prose-torq td {
       padding: 0.6rem 0.85rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-      color: #e5e7eb;
+      color: #e4e4e7;
     }
-    .prose-antigravity tr:last-child td { border-bottom: none; }
-    .prose-antigravity tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .prose-torq tr:last-child td { border-bottom: none; }
+    .prose-torq tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
-    /* Code Blocks with Clean Header */
+    /* Code Blocks */
     .code-box {
       margin: 0.85rem 0;
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.08);
-      background: #0d0e12;
+      background: #0d0d10;
       overflow: hidden;
     }
     .code-box-header {
@@ -114,19 +121,19 @@
       justify-content: space-between;
       align-items: center;
       padding: 0.35rem 0.75rem;
-      background: #14151b;
+      background: #141419;
       border-bottom: 1px solid rgba(255, 255, 255, 0.05);
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.7rem;
-      color: #9ca3af;
+      color: #a1a1aa;
     }
     .code-box-copy {
       display: flex;
       align-items: center;
       gap: 0.3rem;
       background: transparent;
-      color: #9ca3af;
-      border: 1px solid rgba(255, 255, 255, 0.07);
+      color: #a1a1aa;
+      border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 4px;
       padding: 0.2rem 0.45rem;
       font-size: 0.65rem;
@@ -134,302 +141,285 @@
       transition: all 0.15s ease;
     }
     .code-box-copy:hover {
-      color: #f3f4f6;
+      color: #f4f4f5;
       border-color: rgba(255, 255, 255, 0.2);
       background: rgba(255, 255, 255, 0.05);
     }
-    .prose-antigravity pre {
+    .prose-torq pre {
       margin: 0;
       padding: 0.75rem 1rem;
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.8rem;
       line-height: 1.55;
       overflow-x: auto;
-      color: #e5e7eb;
+      color: #e4e4e7;
       background: transparent;
     }
-    .prose-antigravity code:not(pre code) {
+    .prose-torq code:not(pre code) {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.78rem;
       padding: 0.15rem 0.35rem;
       border-radius: 4px;
       background: rgba(255, 255, 255, 0.07);
-      color: #93c5fd;
+      color: #9bb8d5;
     }
 
-    /* Antigravity Tool Step Accordion */
+    /* Tool Call Execution Steps */
     details.tool-step {
       border: 1px solid rgba(255, 255, 255, 0.06);
-      background: #121318;
+      background: #111115;
       border-radius: 8px;
       margin: 0.4rem 0;
       overflow: hidden;
     }
     details.tool-step[open] {
       border-color: rgba(255, 255, 255, 0.12);
-      background: #14161c;
+      background: #141419;
     }
     summary.tool-summary {
       cursor: pointer;
       padding: 0.5rem 0.75rem;
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.75rem;
-      color: #9ca3af;
+      color: #a1a1aa;
       display: flex;
       align-items: center;
       justify-content: space-between;
       user-select: none;
     }
     summary.tool-summary:hover {
-      color: #f3f4f6;
+      color: #f4f4f5;
       background: rgba(255, 255, 255, 0.02);
     }
   </style>
 </head>
-<body class="bg-ag-canvas text-ag-text flex flex-col h-screen overflow-hidden font-sans antialiased selection:bg-blue-500/25 selection:text-blue-100">
+<body class="bg-canvas text-text-primary flex flex-col h-screen overflow-hidden font-sans antialiased selection:bg-slate-700/40 selection:text-white">
 
-  <!-- Antigravity App Top Titlebar -->
-  <header class="h-9 bg-ag-canvas border-b border-white/[0.04] px-3 flex items-center justify-between shrink-0 select-none text-[12px] text-ag-textMuted">
-    <!-- Left Menu & Navigation Controls -->
+  <!-- Top Minimal Application Chrome -->
+  <header class="h-10 bg-canvas border-b border-white/[0.04] px-4 flex items-center justify-between shrink-0 select-none text-xs text-text-muted">
+    <!-- Left: Brand Identity + Sidebar Toggle -->
     <div class="flex items-center space-x-3">
-      <div class="flex items-center space-x-4 text-xs font-normal">
-        <span class="text-white font-medium flex items-center space-x-1.5">
-          <!-- Antigravity Arch Icon -->
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" class="text-white">
-            <path d="M4 20C6 11 9 5 12 5C15 5 18 11 20 20C17 14 15 11 12 11C9 11 7 14 4 20Z" fill="currentColor"/>
+      <button onclick="toggleSidebar()" title="Toggle Sidebar" class="hover:text-white transition p-1 text-text-muted">
+        <i class="fa-solid fa-table-columns text-[12px]"></i>
+      </button>
+
+      <div class="flex items-center space-x-2">
+        <!-- Original Minimalist TORQ Brandmark -->
+        <div class="w-5 h-5 rounded-md bg-surface-elevated border border-white/10 flex items-center justify-center text-accent-steel shadow-sm">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#9BB8D5" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 6V18M6 9.5L18 14.5" stroke="#F4F4F5" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <span class="tracking-tight">Antigravity</span>
+        </div>
+        <span class="font-semibold text-text-primary tracking-tight text-[13px]">
+          TORQ <span class="text-accent-steel font-normal">CODE</span>
         </span>
-        <span class="hover:text-white cursor-pointer transition">Workspace</span>
-        <span class="hover:text-white cursor-pointer transition">View</span>
-        <span class="hover:text-white cursor-pointer transition">Window</span>
+        <span class="text-[10px] text-text-muted font-mono px-1.5 py-0.2 rounded bg-white/[0.04] border border-white/[0.06]">v0.1.0</span>
       </div>
 
-      <div class="h-3 w-[1px] bg-white/10"></div>
+      <div class="h-3 w-[1px] bg-white/10 mx-1"></div>
 
-      <!-- Window Nav Tools -->
-      <div class="flex items-center space-x-2 text-ag-textDim">
-        <button onclick="toggleSidebar()" title="Toggle Sidebar" class="hover:text-white transition p-0.5">
-          <i class="fa-solid fa-table-columns text-[11px]"></i>
-        </button>
-        <button title="Back" class="hover:text-white transition p-0.5">
-          <i class="fa-solid fa-arrow-left text-[11px]"></i>
-        </button>
-        <button title="Forward" class="hover:text-white transition p-0.5">
-          <i class="fa-solid fa-arrow-right text-[11px]"></i>
-        </button>
-        <button title="Search" class="hover:text-white transition p-0.5">
-          <i class="fa-solid fa-magnifying-glass text-[11px]"></i>
-        </button>
+      <!-- Current Workspace Breadcrumb -->
+      <div class="flex items-center space-x-1.5 text-text-muted text-[11px] font-mono">
+        <i class="fa-regular fa-folder text-[10px]"></i>
+        <span id="header-ws-name" class="text-text-secondary">test_workspace</span>
+        <span class="text-text-muted">/</span>
+        <span class="text-accent-steel">main</span>
       </div>
     </div>
 
-    <!-- Right Window Controls -->
+    <!-- Right: Status Indicators & Working Memory Trigger -->
     <div class="flex items-center space-x-3">
-      <button onclick="toggleMemoryDrawer()" class="hover:text-white transition p-0.5" title="Working Memory & State">
-        <i class="fa-solid fa-ellipsis text-xs"></i>
-      </button>
-      <button onclick="toggleMemoryDrawer()" class="px-2.5 py-0.5 rounded-full border border-white/10 hover:border-white/20 text-slate-300 hover:text-white text-[11px] transition">
-        Open IDE
-      </button>
-      <div class="flex items-center space-x-3 text-ag-textDim ml-2 text-xs">
-        <button class="hover:text-white transition">—</button>
-        <button class="hover:text-white transition">🗖</button>
-        <button class="hover:text-white transition">✕</button>
+      <!-- Live Inference Cascade Dots -->
+      <div class="flex items-center space-x-2 text-[11px] font-mono pr-2 border-r border-white/[0.06]">
+        <div class="flex items-center space-x-1" title="Gemini 3.8">
+          <span id="gemini-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+          <span class="text-[10px] text-text-muted">Gemini</span>
+        </div>
+        <div class="flex items-center space-x-1" title="Groq Free">
+          <span id="groq-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+          <span class="text-[10px] text-text-muted">Groq</span>
+        </div>
+        <div class="flex items-center space-x-1" title="Ollama Local">
+          <span id="ollama-dot" class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>
+          <span class="text-[10px] text-text-muted">Ollama</span>
+        </div>
       </div>
+
+      <!-- Working Memory Trigger Button -->
+      <button onclick="toggleMemoryDrawer()" class="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white transition flex items-center space-x-1.5 border border-white/[0.06]">
+        <i class="fa-solid fa-brain text-[11px] text-accent-steel"></i>
+        <span>Working Memory</span>
+      </button>
+
+      <!-- Settings / Overflow Menu -->
+      <button onclick="clearChat()" title="Clear Conversation" class="text-text-muted hover:text-text-primary p-1">
+        <i class="fa-regular fa-trash-can text-xs"></i>
+      </button>
     </div>
   </header>
 
   <!-- Workspace Shell -->
   <div class="flex-1 flex overflow-hidden relative">
 
-    <!-- Antigravity Sidebar (Exact Match to Image 2) -->
-    <aside id="sidebar" class="w-64 bg-ag-sidebar border-r border-white/[0.05] flex flex-col shrink-0 select-none transition-all duration-200 ease-in-out">
+    <!-- Left Collapsible Sidebar -->
+    <aside id="sidebar" class="w-64 bg-sidebar border-r border-white/[0.05] flex flex-col shrink-0 select-none transition-all duration-200 ease-in-out">
       
-      <!-- Top: New Conversation Button -->
+      <!-- New Session Action -->
       <div class="p-3 pb-2">
-        <button onclick="startNewConversation()" class="w-full py-2 px-3 rounded-xl bg-[#1c1d22] hover:bg-[#25272e] text-slate-200 hover:text-white text-xs font-medium flex items-center space-x-2 transition border border-white/[0.04]">
-          <i class="fa-solid fa-plus text-[11px] text-slate-400"></i>
-          <span>New Conversation</span>
+        <button onclick="startNewSession()" class="w-full py-2 px-3 rounded-xl bg-surface-card hover:bg-surface-cardHover text-text-primary text-xs font-medium flex items-center justify-between transition border border-white/[0.04] shadow-sm">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-plus text-[10px] text-text-muted"></i>
+            <span>New Session</span>
+          </div>
+          <span class="text-[10px] text-text-muted font-mono">⌘N</span>
         </button>
       </div>
 
-      <!-- Quick Nav Links -->
-      <div class="px-3 py-1 space-y-0.5 text-xs text-ag-textMuted">
-        <div onclick="toggleMemoryDrawer()" class="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer flex items-center space-x-2.5 transition">
-          <i class="fa-regular fa-clock text-[12px] text-ag-textDim"></i>
-          <span>Automations</span>
+      <!-- Workspace Files Navigation -->
+      <div class="flex-1 overflow-y-auto px-3 py-2 flex flex-col">
+        <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2 px-1">
+          <span>Workspace Files</span>
+          <button onclick="fetchFiles()" title="Refresh Files" class="hover:text-text-primary">
+            <i class="fa-solid fa-arrows-rotate text-[10px]"></i>
+          </button>
         </div>
-        <div onclick="toggleMemoryDrawer()" class="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer flex items-center space-x-2.5 transition">
-          <i class="fa-solid fa-briefcase text-[12px] text-ag-textDim"></i>
-          <span>Customizations</span>
+
+        <div id="file-list" class="space-y-0.5 text-xs font-mono flex-1">
+          <div class="text-text-muted italic p-2 text-[11px]">Loading files...</div>
         </div>
       </div>
 
-      <!-- Projects Section Header -->
-      <div class="px-4 pt-4 pb-1.5 flex items-center justify-between text-[11px] font-semibold text-ag-textDim">
-        <span>Projects</span>
-        <div class="flex items-center space-x-2">
-          <button title="Filter" class="hover:text-slate-300"><i class="fa-solid fa-arrow-down-wide-short text-[10px]"></i></button>
-          <button onclick="fetchFiles()" title="Refresh" class="hover:text-slate-300"><i class="fa-solid fa-arrows-rotate text-[10px]"></i></button>
-        </div>
-      </div>
-
-      <!-- Project Tree (Folder list + Recent Conversations) -->
-      <div class="flex-1 overflow-y-auto px-2 py-1 space-y-2 text-xs">
+      <!-- Footer: Offline Mode Toggle & Settings -->
+      <div class="p-3 border-t border-white/[0.04] bg-sidebar flex items-center justify-between text-xs text-text-muted">
+        <label class="flex items-center space-x-2 cursor-pointer hover:text-text-secondary transition select-none">
+          <input type="checkbox" id="offline-toggle" class="sr-only peer">
+          <div class="w-7 h-4 bg-surface-card peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-accent-steel border border-white/10"></div>
+          <span class="text-[11px]">Offline Only</span>
+        </label>
         
-        <!-- TORQ Active Project Folder -->
-        <div>
-          <div class="px-2.5 py-1 rounded-md text-slate-300 font-medium flex items-center space-x-2 cursor-pointer hover:bg-white/[0.03]">
-            <i class="fa-regular fa-folder text-slate-400 text-[11px]"></i>
-            <span class="tracking-tight font-semibold">TORQ</span>
-          </div>
-          <div class="ml-4 pl-2 border-l border-white/[0.06] space-y-0.5 mt-0.5">
-            <div onclick="setPrompt('Explain the purpose and architecture of app.py')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between group transition">
-              <span class="truncate text-[11px]">Torq Code Initializer</span>
-              <span class="text-[10px] text-ag-textDim font-mono">29m</span>
-            </div>
-            <div onclick="setPrompt('plan a sample archietecture for a basic llm chatbot')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between group transition">
-              <span class="truncate text-[11px]">Plan Chatbot Fast...</span>
-              <span class="text-[10px] text-ag-textDim font-mono">1h</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Files Section -->
-        <div class="pt-2">
-          <div class="px-2.5 py-1 rounded-md text-ag-textDim font-medium text-[11px] uppercase tracking-wider flex items-center justify-between">
-            <span>Workspace Files</span>
-            <span id="files-counter" class="text-[10px] text-ag-textDim">0</span>
-          </div>
-          <div id="file-list" class="space-y-0.5 mt-0.5">
-            <div class="text-ag-textDim italic text-[11px] px-2.5 py-1">Loading files...</div>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Bottom Settings Link & Provider Status -->
-      <div class="p-3 border-t border-white/[0.04] bg-ag-sidebar flex items-center justify-between text-xs text-ag-textMuted">
-        <div onclick="toggleMemoryDrawer()" class="flex items-center space-x-2 cursor-pointer hover:text-white transition">
-          <i class="fa-solid fa-gear text-ag-textDim"></i>
-          <span>Settings</span>
-        </div>
-        <div class="flex items-center space-x-1.5 font-mono text-[10px]">
-          <span id="gemini-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600" title="Gemini"></span>
-          <span id="groq-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600" title="Groq"></span>
-          <span id="ollama-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Ollama"></span>
-        </div>
+        <button onclick="toggleMemoryDrawer()" class="hover:text-white transition text-[11px]">
+          <i class="fa-solid fa-gear mr-1 text-[10px]"></i>Config
+        </button>
       </div>
     </aside>
 
-    <!-- Main Chat Workspace (Antigravity Center Area) -->
-    <main class="flex-1 flex flex-col bg-ag-canvas overflow-hidden relative">
+    <!-- Main Workspace Canvas -->
+    <main class="flex-1 flex flex-col bg-canvas overflow-hidden relative">
 
       <!-- Conversation Scroll Stream -->
       <div id="chat-stream" class="flex-1 overflow-y-auto px-4 py-8 space-y-6 flex flex-col justify-between">
         
-        <!-- Antigravity Welcome State (Exact Match to Image 2) -->
-        <div id="welcome-container" class="flex-1 flex flex-col items-center justify-center -mt-16 select-none transition-opacity duration-200">
-          <!-- Antigravity Iconic Glowing Arch/Wave SVG -->
-          <div class="mb-6 opacity-85">
-            <svg width="68" height="68" viewBox="0 0 48 48" fill="none">
-              <path d="M10 40C13 23 18 10 24 10C30 10 35 23 38 40C33 30 29 25 24 25C19 25 15 30 10 40Z" fill="url(#agArchGrad)"/>
+        <!-- Minimal Empty State -->
+        <div id="welcome-container" class="flex-1 flex flex-col items-center justify-center -mt-12 select-none transition-opacity duration-200">
+          
+          <!-- Original TORQ Geometric Emblem -->
+          <div class="mb-5 opacity-90">
+            <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
+              <circle cx="24" cy="24" r="20" stroke="#242630" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <path d="M14 16H34M24 16V36" stroke="url(#torqGrad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="34" cy="16" r="3" fill="#9BB8D5"/>
               <defs>
-                <linearGradient id="agArchGrad" x1="24" y1="10" x2="24" y2="40" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#E2E8F0" stop-opacity="0.95"/>
-                  <stop offset="0.6" stop-color="#94A3B8" stop-opacity="0.6"/>
-                  <stop offset="1" stop-color="#334155" stop-opacity="0.2"/>
+                <linearGradient id="torqGrad" x1="14" y1="16" x2="24" y2="36" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#F4F4F5"/>
+                  <stop offset="1" stop-color="#9BB8D5"/>
                 </linearGradient>
               </defs>
             </svg>
           </div>
 
-          <!-- Antigravity Exact Welcome Headline -->
-          <h1 class="text-2xl font-normal text-white tracking-tight text-center">
-            Welcome back, Kalaiselvan. Where should we pick up?
+          <!-- Clean Welcome Typography -->
+          <h1 class="text-xl font-normal text-text-primary tracking-tight text-center">
+            Welcome back. What are we building today?
           </h1>
-          <p class="text-xs text-ag-textDim mt-2 font-mono">
+          <p class="text-xs text-text-muted mt-1.5 font-sans">
             TORQ CODE • Autonomous Local Coding Agent
           </p>
+
+          <!-- Starter Suggestion Chips -->
+          <div class="mt-6 flex flex-wrap gap-2 justify-center max-w-md">
+            <button onclick="setPrompt('Explain the architecture and purpose of app.py')" class="px-3 py-1.5 rounded-lg bg-surface-card hover:bg-surface-cardHover border border-white/[0.06] text-text-secondary hover:text-white text-xs transition">
+              Explain app.py
+            </button>
+            <button onclick="setPrompt('Plan an implementation for a sample LLM chatbot demo using FastAPI')" class="px-3 py-1.5 rounded-lg bg-surface-card hover:bg-surface-cardHover border border-white/[0.06] text-text-secondary hover:text-white text-xs transition">
+              Plan Chatbot Demo
+            </button>
+            <button onclick="setPrompt('Verify the workspace in Docker Sandbox with pytest')" class="px-3 py-1.5 rounded-lg bg-surface-card hover:bg-surface-cardHover border border-white/[0.06] text-text-secondary hover:text-white text-xs transition">
+              Run Sandbox Tests
+            </button>
+          </div>
         </div>
 
-        <!-- Rendered Messages will be appended here -->
-        <div id="messages-list" class="max-w-2xl mx-auto w-full space-y-6"></div>
+        <!-- Rendered Message Turns -->
+        <div id="messages-list" class="max-w-3xl mx-auto w-full space-y-6"></div>
 
       </div>
 
-      <!-- Signature Antigravity Floating Input Capsule (Exact Match to Image 2) -->
+      <!-- Signature Floating Composer Capsule (Highest Priority) -->
       <div class="px-4 pb-6 pt-1 shrink-0 flex justify-center z-20">
-        <div class="w-full max-w-2xl">
+        <div class="w-full max-w-3xl">
           
-          <div id="input-capsule" class="bg-ag-card border border-ag-border rounded-[24px] shadow-2xl p-3 px-4 transition-all duration-200 focus-within:border-white/20">
+          <div id="input-capsule" class="bg-surface-card border border-surface-border rounded-[24px] shadow-2xl p-3 px-4 transition-all duration-150 focus-within:border-white/20">
             
-            <!-- Top Metadata Row: Workspace Context + Branch Pill -->
-            <div class="flex items-center justify-between pb-1 text-[11px] text-ag-textDim font-medium select-none">
+            <!-- Capsule Top Metadata Row: Workspace + Branch + Mode Segmented Controls -->
+            <div class="flex items-center justify-between pb-1.5 text-[11px] text-text-muted font-medium select-none border-b border-white/[0.04]">
               <div class="flex items-center space-x-2">
-                <span class="hover:text-slate-300 cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
+                <span class="hover:text-text-primary cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
                   <i class="fa-regular fa-folder text-[10px]"></i>
-                  <span id="capsule-ws-name">TORQ</span>
-                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-ag-textDim"></i>
+                  <span id="capsule-ws-name">test_workspace</span>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </span>
-                <span class="hover:text-slate-300 cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
+                <span class="hover:text-text-primary cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
                   <i class="fa-solid fa-code-branch text-[10px]"></i>
                   <span>main</span>
-                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-ag-textDim"></i>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </span>
               </div>
 
-              <!-- Active Mode Indicator (Ask / Plan / Agent) -->
-              <div class="flex items-center space-x-1">
-                <button id="mode-ask-btn" onclick="setMode('ask')" class="px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition">Ask</button>
-                <button id="mode-plan-btn" onclick="setMode('plan')" class="px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition">Plan</button>
-                <button id="mode-agent-btn" onclick="setMode('agent')" class="px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition">Agent</button>
+              <!-- Tri-Modal Segmented Pill (Ask | Plan | Agent) -->
+              <div class="flex items-center bg-canvas/60 border border-white/[0.06] rounded-lg p-0.5 text-[11px]">
+                <button id="mode-ask-btn" onclick="setMode('ask')" class="px-2.5 py-0.5 rounded text-text-muted hover:text-white transition">Ask</button>
+                <button id="mode-plan-btn" onclick="setMode('plan')" class="px-2.5 py-0.5 rounded text-text-muted hover:text-white transition">Plan</button>
+                <button id="mode-agent-btn" onclick="setMode('agent')" class="px-2.5 py-0.5 rounded bg-white/[0.1] text-white font-medium transition shadow-sm">Agent</button>
               </div>
             </div>
 
-            <!-- Staged File Attachment Badges -->
-            <div id="staged-attachments" class="hidden py-1.5 flex flex-wrap gap-1.5 border-b border-white/[0.06] mb-1.5"></div>
+            <!-- Staged File Attachments -->
+            <div id="staged-attachments" class="hidden py-1.5 flex flex-wrap gap-1.5 border-b border-white/[0.04] mb-1.5"></div>
 
             <!-- Prompt Input Textarea -->
             <textarea 
               id="task-input" 
               rows="1" 
-              placeholder="Ask anything, @ to mention, / for actions" 
-              class="w-full bg-transparent text-sm text-white placeholder:text-ag-textDim focus:outline-none resize-none max-h-36 py-1.5 leading-relaxed font-sans"
+              placeholder="Instruct TORQ CODE to inspect, create, patch, and verify..." 
+              class="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none resize-none max-h-36 py-2 leading-relaxed font-sans"
             ></textarea>
 
-            <!-- Bottom Action Row: Attach, Model Selector, Mode Pill & Sparkle Send Button -->
+            <!-- Capsule Bottom Control Row: Attach, Model Selector & Circular Send Button -->
             <div class="flex items-center justify-between pt-1 text-xs select-none">
               
-              <!-- Left: Attach (+) + Model Selector Dropdown -->
-              <div class="flex items-center space-x-2 text-ag-textDim">
-                <button onclick="triggerFileAttachment()" title="Attach File" class="w-6 h-6 rounded-md hover:bg-white/[0.08] hover:text-white flex items-center justify-center transition text-sm">
+              <!-- Left: File Attachment (+) & Provider Model Selector -->
+              <div class="flex items-center space-x-2 text-text-muted">
+                <button onclick="triggerFileAttachment()" title="Attach file to prompt" class="w-6 h-6 rounded-md hover:bg-white/[0.06] hover:text-white flex items-center justify-center transition text-sm">
                   <i class="fa-solid fa-plus text-xs"></i>
                 </button>
 
-                <div class="flex items-center space-x-1 hover:text-slate-300 cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/[0.04] text-[11px]">
-                  <span id="active-model-name">Gemini 3.8 Flash Medium</span>
+                <div class="flex items-center space-x-1 hover:text-text-primary cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/[0.04] text-[11px]">
+                  <span id="active-model-name">Groq Free (openai/gpt-oss-120b)</span>
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5"></i>
                 </div>
               </div>
 
-              <!-- Right: Mode Pill + Sparkle / Submit Action Button -->
+              <!-- Right: Mode Badge & Circular Send Action -->
               <div class="flex items-center space-x-2">
-                <div class="flex items-center space-x-1 text-ag-textDim hover:text-slate-300 cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/[0.04] text-[11px]">
-                  <i class="fa-solid fa-shield-halved text-[10px]"></i>
-                  <span id="active-mode-label">Turbo</span>
-                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5"></i>
+                <div class="flex items-center space-x-1 text-text-muted text-[11px] px-1.5 py-0.5">
+                  <span id="mode-context-label" class="capitalize">Agent Mode Active</span>
                 </div>
 
-                <button title="Voice Input" class="text-ag-textDim hover:text-white px-1">
-                  <i class="fa-solid fa-microphone text-xs"></i>
-                </button>
-
-                <!-- Antigravity Signature Circular Sparkle / Send Action Button -->
+                <!-- Submit Action Button -->
                 <button id="send-btn" onclick="submitTask()" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0">
                   <span id="btn-icon">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/>
                     </svg>
                   </span>
@@ -443,6 +433,10 @@
 
           </div>
 
+          <div class="text-[10px] text-text-muted text-center mt-2 font-mono">
+            Enter to send • Shift + Enter for new line
+          </div>
+
         </div>
       </div>
 
@@ -450,60 +444,60 @@
 
   </div>
 
-  <!-- Working Memory Drawer (Antigravity Inspector Panel) -->
-  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-ag-sidebar border-l border-white/[0.08] shadow-2xl z-50 flex flex-col">
+  <!-- Working Memory Drawer -->
+  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-sidebar border-l border-white/[0.08] shadow-2xl z-50 flex flex-col">
     <div class="h-12 border-b border-white/[0.06] px-4 flex items-center justify-between text-xs font-semibold">
-      <div class="flex items-center space-x-2 text-white">
-        <i class="fa-solid fa-brain text-sky-400"></i>
+      <div class="flex items-center space-x-2 text-text-primary">
+        <i class="fa-solid fa-brain text-accent-steel"></i>
         <span>Working Memory</span>
       </div>
-      <button onclick="toggleMemoryDrawer()" class="text-ag-textDim hover:text-white p-1">✕</button>
+      <button onclick="toggleMemoryDrawer()" class="text-text-muted hover:text-white p-1">✕</button>
     </div>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono">
-      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
-        <div class="text-[10px] text-ag-textDim uppercase tracking-wider mb-1">Active Task Goal</div>
-        <div id="wm-goal" class="text-slate-200 font-sans">No task active</div>
+      <div class="p-3 bg-surface-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-text-muted uppercase tracking-wider mb-1">Active Task Goal</div>
+        <div id="wm-goal" class="text-text-primary font-sans text-xs">No active task</div>
       </div>
-      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
-        <div class="text-[10px] text-purple-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+      <div class="p-3 bg-surface-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-accent-violet font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
           <span>Execution Checklist</span>
-          <span id="wm-steps-count" class="text-ag-textDim">0</span>
+          <span id="wm-steps-count" class="text-text-muted">0</span>
         </div>
         <div id="wm-steps-list" class="space-y-1 text-slate-300">
-          <div class="italic text-ag-textDim">No active plan steps</div>
+          <div class="italic text-text-muted">No active plan steps</div>
         </div>
       </div>
-      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
-        <div class="text-[10px] text-sky-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+      <div class="p-3 bg-surface-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-accent-steel font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
           <span>Discovered Facts</span>
-          <span id="wm-facts-count" class="text-ag-textDim">0</span>
+          <span id="wm-facts-count" class="text-text-muted">0</span>
         </div>
         <ul id="wm-facts-list" class="space-y-1 text-slate-300 list-disc list-inside">
-          <li class="italic text-ag-textDim">None discovered yet</li>
+          <li class="italic text-text-muted">None discovered yet</li>
         </ul>
       </div>
-      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
-        <div class="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+      <div class="p-3 bg-surface-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-accent-emerald font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
           <span>File Modifications</span>
-          <span id="wm-mutations-count" class="text-ag-textDim">0</span>
+          <span id="wm-mutations-count" class="text-text-muted">0</span>
         </div>
         <div id="wm-mutations-list" class="space-y-1 text-slate-300">
-          <div class="italic text-ag-textDim">Zero file modifications</div>
+          <div class="italic text-text-muted">Zero file modifications</div>
         </div>
       </div>
-      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
-        <div class="text-[10px] text-blue-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Sandbox Executions</span>
-          <span id="wm-verifications-count" class="text-ag-textDim">0</span>
+      <div class="p-3 bg-surface-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-accent-sky font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>Docker Sandbox Executions</span>
+          <span id="wm-verifications-count" class="text-text-muted">0</span>
         </div>
         <div id="wm-verifications-list" class="space-y-1 text-slate-300">
-          <div class="italic text-ag-textDim">No sandbox runs yet</div>
+          <div class="italic text-text-muted">No sandbox runs yet</div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Hidden File Input -->
+  <!-- Hidden File Input for Attachments -->
   <input type="file" id="global-file-input" multiple class="hidden">
 
   <!-- Core JavaScript -->
@@ -523,30 +517,31 @@
       drawer.classList.toggle('hidden');
     }
 
+    // Tri-Modal Segmented Switcher
     function setMode(mode) {
       activeMode = mode;
       const askBtn = $('mode-ask-btn');
       const planBtn = $('mode-plan-btn');
       const agentBtn = $('mode-agent-btn');
-      const label = $('active-mode-label');
+      const label = $('mode-context-label');
       const input = $('task-input');
 
       [askBtn, planBtn, agentBtn].forEach(b => {
-        b.className = 'px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition';
+        b.className = 'px-2.5 py-0.5 rounded text-text-muted hover:text-white transition';
       });
 
       if (mode === 'ask') {
-        askBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
-        label.textContent = 'Ask Mode';
+        askBtn.className = 'px-2.5 py-0.5 rounded bg-white/[0.1] text-white font-medium transition shadow-sm';
+        label.textContent = 'Ask Mode (Read-only)';
         input.placeholder = 'Ask anything about the codebase (read-only)...';
       } else if (mode === 'plan') {
-        planBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
-        label.textContent = 'Plan Mode';
-        input.placeholder = 'Describe a feature or architecture to plan...';
+        planBtn.className = 'px-2.5 py-0.5 rounded bg-white/[0.1] text-white font-medium transition shadow-sm';
+        label.textContent = 'Plan Mode (Roadmap)';
+        input.placeholder = 'Describe a feature, architecture, or refactoring to plan...';
       } else {
-        agentBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
-        label.textContent = 'Turbo (Agent)';
-        input.placeholder = 'Ask anything, @ to mention, / for actions';
+        agentBtn.className = 'px-2.5 py-0.5 rounded bg-white/[0.1] text-white font-medium transition shadow-sm';
+        label.textContent = 'Agent Mode Active';
+        input.placeholder = 'Instruct TORQ CODE to inspect, create, patch, and verify...';
       }
     }
 
@@ -556,7 +551,7 @@
       input.focus();
     }
 
-    function startNewConversation() {
+    function startNewSession() {
       $('messages-list').innerHTML = '';
       $('welcome-container').classList.remove('hidden');
       $('welcome-container').style.opacity = '1';
@@ -565,7 +560,11 @@
       renderAttachments();
     }
 
-    // Markdown Parser & Copy
+    function clearChat() {
+      startNewSession();
+    }
+
+    // Markdown Parser & Copy Helpers
     function renderMarkdown(rawMarkdown) {
       if (!rawMarkdown) return '';
       let html = marked.parse(rawMarkdown);
@@ -583,7 +582,7 @@
         container.className = 'code-box';
         container.innerHTML = `
           <div class="code-box-header">
-            <span class="font-bold uppercase tracking-wider text-[10px] text-slate-400">${language}</span>
+            <span class="font-bold uppercase tracking-wider text-[10px] text-text-muted">${language}</span>
             <button class="code-box-copy" onclick="copyCode(this)">
               <i class="fa-regular fa-copy"></i>
               <span>Copy</span>
@@ -601,7 +600,7 @@
       const code = btn.closest('.code-box').querySelector('code').textContent;
       try {
         await navigator.clipboard.writeText(code);
-        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i><span class="text-emerald-400">Copied</span>';
+        btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald"></i><span class="text-accent-emerald">Copied</span>';
         setTimeout(() => {
           btn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Copy</span>';
         }, 2000);
@@ -610,11 +609,11 @@
 
     async function copyReply(btn) {
       const card = btn.closest('.agent-turn');
-      const prose = card.querySelector('.prose-antigravity');
+      const prose = card.querySelector('.prose-torq');
       const text = prose ? prose.innerText : card.innerText;
       try {
         await navigator.clipboard.writeText(text);
-        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1"></i><span class="text-emerald-400">Copied</span>';
+        btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald mr-1"></i><span class="text-accent-emerald">Copied</span>';
         setTimeout(() => {
           btn.innerHTML = '<i class="fa-regular fa-copy mr-1"></i> Copy';
         }, 2000);
@@ -627,7 +626,7 @@
       return text.replace(/[&<>"']/g, m => map[m]);
     }
 
-    // Attachments
+    // File Attachments
     function triggerFileAttachment() {
       const input = $('global-file-input');
       input.onchange = async (e) => {
@@ -651,15 +650,15 @@
       }
       container.classList.remove('hidden');
       container.innerHTML = attachedFiles.map((a, i) => `
-        <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.08] text-xs text-slate-200 font-mono">
-          <i class="fa-regular fa-file-lines text-[10px] text-slate-400"></i>
+        <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.08] text-xs text-text-primary font-mono">
+          <i class="fa-regular fa-file-lines text-[10px] text-text-muted"></i>
           <span>${escapeHtml(a.name)}</span>
-          <button onclick="attachedFiles.splice(${i}, 1); renderAttachments();" class="hover:text-rose-400 ml-1 text-slate-400">✕</button>
+          <button onclick="attachedFiles.splice(${i}, 1); renderAttachments();" class="hover:text-accent-rose ml-1 text-text-muted">✕</button>
         </span>
       `).join('');
     }
 
-    // Chat Message Rendering
+    // Message Rendering
     function appendUserMessage(text, files = []) {
       $('welcome-container').classList.add('hidden');
       const list = $('messages-list');
@@ -669,7 +668,7 @@
         filesHtml = `
           <div class="mb-2 flex flex-wrap gap-1.5">
             ${files.map(f => `
-              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.06] text-[10px] text-slate-300 font-mono">
+              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.06] text-[10px] text-text-secondary font-mono">
                 <i class="fa-solid fa-paperclip text-[9px]"></i>
                 <span>${escapeHtml(f.name)}</span>
               </span>
@@ -681,7 +680,7 @@
       const div = document.createElement('div');
       div.className = 'flex justify-end';
       div.innerHTML = `
-        <div class="bg-[#1c1e26] border border-white/[0.06] text-slate-100 rounded-2xl rounded-tr-none px-4 py-3 max-w-xl text-sm shadow-md leading-relaxed">
+        <div class="bg-surface-elevated border border-white/[0.06] text-text-primary rounded-2xl rounded-tr-none px-4 py-3 max-w-xl text-sm shadow-md leading-relaxed">
           ${filesHtml}
           <div>${escapeHtml(text)}</div>
         </div>
@@ -698,7 +697,7 @@
         updateMemoryDrawer(response.working_memory);
       }
 
-      // Tool Steps Accordion (Antigravity Style)
+      // Compact Collapsible Tool Steps
       let toolsHtml = '';
       if (response.events) {
         const toolEvents = response.events.filter(e => e.event_type === 'tool_called');
@@ -706,17 +705,17 @@
           toolsHtml = `
             <details class="tool-step">
               <summary class="tool-summary">
-                <span class="flex items-center text-slate-300 font-medium">
-                  <i class="fa-solid fa-terminal mr-2 text-[10px] text-ag-textDim"></i>
+                <span class="flex items-center text-text-secondary font-medium">
+                  <i class="fa-solid fa-terminal mr-2 text-[10px] text-text-muted"></i>
                   <span>${toolEvents.length} Tool Execution${toolEvents.length > 1 ? 's' : ''}</span>
                 </span>
-                <span class="text-[10px] text-ag-textDim font-sans">Details ˇ</span>
+                <span class="text-[10px] text-text-muted font-sans">Details ˇ</span>
               </summary>
-              <div class="p-2.5 pt-1 space-y-1.5 border-t border-white/[0.04] bg-[#0c0d11]">
+              <div class="p-2.5 pt-1 space-y-1.5 border-t border-white/[0.04] bg-[#0c0c0f]">
                 ${toolEvents.map(ev => `
-                  <div class="p-2 rounded bg-[#14151b] border border-white/[0.04] text-[11px] font-mono">
-                    <div class="text-slate-300 font-medium mb-0.5">${ev.data.tool}</div>
-                    <div class="text-ag-textDim text-[10px] truncate">${JSON.stringify(ev.data.arguments)}</div>
+                  <div class="p-2 rounded bg-surface-card border border-white/[0.04] text-[11px] font-mono">
+                    <div class="text-text-primary font-medium mb-0.5">${ev.data.tool}</div>
+                    <div class="text-text-muted text-[10px] truncate">${JSON.stringify(ev.data.arguments)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -725,25 +724,25 @@
         }
       }
 
-      // Changes Applied
+      // File Modifications
       let changesHtml = '';
       if (response.changed_files && response.changed_files.length > 0) {
         changesHtml = `
-          <div class="mt-2.5 p-2.5 bg-emerald-950/20 border border-emerald-800/40 rounded-xl text-xs font-mono">
-            <div class="text-emerald-400 font-medium mb-1 flex items-center">
+          <div class="mt-2.5 p-2.5 bg-accent-emerald/10 border border-accent-emerald/20 rounded-xl text-xs font-mono">
+            <div class="text-accent-emerald font-medium mb-1 flex items-center">
               <i class="fa-solid fa-check mr-1.5 text-xs"></i> Files Modified:
             </div>
-            ${response.changed_files.map(f => `<div class="text-slate-300 pl-2"> • <span class="text-white">${f.path}</span> <span class="text-emerald-400 text-[10px]">(${f.change_type})</span></div>`).join('')}
+            ${response.changed_files.map(f => `<div class="text-text-secondary pl-2"> • <span class="text-text-primary">${f.path}</span> <span class="text-accent-emerald text-[10px]">(${f.change_type})</span></div>`).join('')}
           </div>
         `;
       }
 
-      // Plan Mode Action Button
+      // Plan Action Card
       let planActionHtml = '';
       if (response.mode === 'plan') {
         planActionHtml = `
           <div class="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between">
-            <span class="text-xs text-slate-400">Ready to execute plan?</span>
+            <span class="text-xs text-text-muted">Ready to execute plan?</span>
             <button onclick="executePlan()" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-black font-semibold text-xs transition flex items-center space-x-1.5 shadow">
               <i class="fa-solid fa-play text-[10px]"></i>
               <span>Execute Plan in Agent Mode</span>
@@ -755,14 +754,14 @@
       const div = document.createElement('div');
       div.className = 'agent-turn flex flex-col space-y-2';
       div.innerHTML = `
-        <div class="flex items-center justify-between text-xs text-ag-textDim px-1">
+        <div class="flex items-center justify-between text-xs text-text-muted px-1">
           <div class="flex items-center space-x-2">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" class="text-slate-400">
-              <path d="M4 20C6 11 9 5 12 5C15 5 18 11 20 20C17 14 15 11 12 11C9 11 7 14 4 20Z" fill="currentColor"/>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#9BB8D5" stroke-width="2"/>
             </svg>
-            <span class="font-medium text-slate-300">TORQ CODE</span>
-            <span class="text-[10px] text-ag-textDim font-mono">(${response.active_model || 'Local'})</span>
-            <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-slate-300 uppercase font-mono">${response.mode || 'agent'}</span>
+            <span class="font-medium text-text-primary">TORQ CODE</span>
+            <span class="text-[10px] text-text-muted font-mono">(${response.active_model || 'Local'})</span>
+            <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-text-secondary uppercase font-mono">${response.mode || 'agent'}</span>
           </div>
           <button onclick="copyReply(this)" class="hover:text-white transition flex items-center space-x-1 text-[11px]">
             <i class="fa-regular fa-copy text-[10px]"></i>
@@ -770,10 +769,10 @@
           </button>
         </div>
 
-        <div class="bg-ag-card border border-white/[0.06] rounded-2xl p-4 text-xs shadow-lg">
+        <div class="bg-surface-card border border-white/[0.06] rounded-2xl p-4 text-xs shadow-lg">
           ${toolsHtml}
           ${changesHtml}
-          <div class="prose-antigravity mt-2">
+          <div class="prose-torq mt-2">
             ${renderMarkdown(response.final_report || 'Task complete.')}
           </div>
           ${planActionHtml}
@@ -785,7 +784,7 @@
       stream.scrollTop = stream.scrollHeight;
     }
 
-    // Submit Task
+    // Task Submission
     async function submitTask() {
       const input = $('task-input');
       const task = input.value.trim();
@@ -806,11 +805,13 @@
       btnIcon.classList.add('hidden');
       btnSpinner.classList.remove('hidden');
 
+      const offline = $('offline-toggle').checked;
+
       try {
         const payload = {
           task: task,
           mode: activeMode,
-          offline: false,
+          offline: offline,
           attached_files: currentFiles,
         };
 
@@ -839,7 +840,7 @@
       let planText = '';
       if (turns.length > 0) {
         const lastTurn = turns[turns.length - 1];
-        const prose = lastTurn.querySelector('.prose-antigravity');
+        const prose = lastTurn.querySelector('.prose-torq');
         if (prose) planText = prose.innerText;
       }
 
@@ -867,8 +868,8 @@
       if (wm.plan_steps && wm.plan_steps.length > 0) {
         stepsList.innerHTML = wm.plan_steps.map(s => {
           const isDone = s.status === 'done';
-          return `<div class="flex items-center space-x-2 ${isDone ? 'text-emerald-400 line-through' : 'text-slate-300'}">
-            <i class="fa-regular ${isDone ? 'fa-square-check text-emerald-400' : 'fa-square text-ag-textDim'}"></i>
+          return `<div class="flex items-center space-x-2 ${isDone ? 'text-accent-emerald line-through' : 'text-text-primary'}">
+            <i class="fa-regular ${isDone ? 'fa-square-check text-accent-emerald' : 'fa-square text-text-muted'}"></i>
             <span>${escapeHtml(s.description)}</span>
           </div>`;
         }).join('');
@@ -877,13 +878,13 @@
       const mutList = $('wm-mutations-list');
       $('wm-mutations-count').textContent = (wm.mutations || []).length;
       if (wm.mutations && wm.mutations.length > 0) {
-        mutList.innerHTML = wm.mutations.map(m => `<div class="truncate">• <span class="text-sky-400">${m.path}</span>: ${escapeHtml(m.summary)}</div>`).join('');
+        mutList.innerHTML = wm.mutations.map(m => `<div class="truncate">• <span class="text-accent-steel">${m.path}</span>: ${escapeHtml(m.summary)}</div>`).join('');
       }
 
       const verList = $('wm-verifications-list');
       $('wm-verifications-count').textContent = (wm.verifications || []).length;
       if (wm.verifications && wm.verifications.length > 0) {
-        verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
+        verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-accent-emerald font-bold' : 'text-accent-rose font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
       }
     }
 
@@ -892,17 +893,18 @@
       try {
         const res = await fetch('/api/status');
         const data = await res.json();
-        const wsName = data.workspace_root.split(/[\\/]/).pop() || 'TORQ';
+        const wsName = data.workspace_root.split(/[\\/]/).pop() || 'test_workspace';
+        $('header-ws-name').textContent = wsName;
         $('capsule-ws-name').textContent = wsName;
         
-        $('gemini-dot').className = data.providers.gemini ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
-        $('groq-dot').className = data.providers.groq ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
-        $('ollama-dot').className = data.providers.ollama ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+        $('gemini-dot').className = data.providers.gemini ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+        $('groq-dot').className = data.providers.groq ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+        $('ollama-dot').className = data.providers.ollama ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
 
-        if (data.providers.gemini) {
-          $('active-model-name').textContent = 'Gemini 3.8 Flash Medium';
-        } else if (data.providers.groq) {
-          $('active-model-name').textContent = 'Groq Free (120b)';
+        if (data.providers.groq) {
+          $('active-model-name').textContent = 'Groq Free (openai/gpt-oss-120b)';
+        } else if (data.providers.gemini) {
+          $('active-model-name').textContent = 'Gemini 3.8 Flash';
         } else {
           $('active-model-name').textContent = 'Ollama Local (7b)';
         }
@@ -914,21 +916,20 @@
         const res = await fetch('/api/workspace');
         const data = await res.json();
         const files = data.files || [];
-        $('files-counter').textContent = files.length;
         const container = $('file-list');
         container.innerHTML = '';
         if (files.length === 0) {
-          container.innerHTML = '<div class="text-ag-textDim italic text-[11px] px-2.5 py-1">No files</div>';
+          container.innerHTML = '<div class="text-text-muted italic text-[11px] px-2 py-1">No files</div>';
           return;
         }
 
         files.forEach(f => {
           const item = document.createElement('div');
-          item.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition';
+          item.className = 'px-2 py-1 rounded-md text-text-secondary hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition';
           const isDir = f.endsWith('/');
           item.innerHTML = `
             <span class="truncate flex items-center space-x-1.5">
-              <i class="fa-regular ${isDir ? 'fa-folder text-slate-500' : 'fa-file text-slate-500'} text-[10px]"></i>
+              <i class="fa-regular ${isDir ? 'fa-folder text-text-muted' : 'fa-file-code text-accent-steel'} text-[10px]"></i>
               <span>${f}</span>
             </span>
           `;
