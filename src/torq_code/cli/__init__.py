@@ -81,6 +81,22 @@ def doctor() -> None:
     table.add_column("Configured")
     table.add_column("Status")
 
+    # Probe Ollama reachability for accurate doctor report
+    ollama_reachable = False
+    ollama_has_model = False
+    ollama_models_list: list[str] = []
+    if settings.is_provider_configured(ProviderName.OLLAMA):
+        try:
+            import httpx
+            resp = httpx.get(f"{settings.ollama_base_url}/api/tags", timeout=2.0)
+            if resp.status_code == 200:
+                ollama_reachable = True
+                ollama_models_list = [m.get("name", "") for m in resp.json().get("models", [])]
+                model_base = settings.ollama_model.split(":")[0].lower()
+                ollama_has_model = any(m.lower().startswith(model_base) for m in ollama_models_list)
+        except Exception:
+            ollama_reachable = False
+
     for provider in settings.model_provider_order:
         configured = settings.is_provider_configured(provider)
         model = {
@@ -89,7 +105,15 @@ def doctor() -> None:
             ProviderName.OLLAMA: settings.ollama_model,
         }.get(provider, "unknown")
 
-        status = "[green]ready[/]" if configured else "[yellow]not configured[/]"
+        if provider == ProviderName.OLLAMA:
+            if not ollama_reachable:
+                status = "[red]offline (run: ollama serve)[/]"
+            elif not ollama_has_model:
+                status = "[yellow]model missing[/]"
+            else:
+                status = "[green]operational[/]"
+        else:
+            status = "[green]configured[/]" if configured else "[yellow]not configured[/]"
 
         table.add_row(
             provider.value,
@@ -110,34 +134,19 @@ def doctor() -> None:
     else:
         console.print("[dim]  Cloud inference: disabled (local-only mode)[/]")
 
-    # Ollama health check (synchronous for CLI)
+    # Ollama detailed status
     if settings.is_provider_configured(ProviderName.OLLAMA):
-        try:
-            import httpx
-
-            response = httpx.get(f"{settings.ollama_base_url}/api/tags", timeout=5)
-            if response.status_code == 200:
-                models = response.json().get("models", [])
-                model_names = [m.get("name", "?") for m in models]
-                console.print(f"{ICON_OK} Ollama running — {len(models)} model(s) available")
-
-                # Check if configured model is available
-                model_base = settings.ollama_model.split(":")[0].lower()
-                found = any(m.lower().startswith(model_base) for m in model_names)
-                if found:
-                    console.print(f"{ICON_OK} Ollama model '{settings.ollama_model}' available")
-                else:
-                    console.print(
-                        f"{ICON_WARN} Ollama model '{settings.ollama_model}' not found. "
-                        f"Available: {', '.join(model_names[:5])}"
-                    )
+        if ollama_reachable:
+            console.print(f"{ICON_OK} Ollama running — {len(ollama_models_list)} model(s) available")
+            if ollama_has_model:
+                console.print(f"{ICON_OK} Ollama model '{settings.ollama_model}' available")
             else:
-                console.print(f"{ICON_FAIL} Ollama returned status {response.status_code}")
-        except Exception:
-            console.print(
-                f"{ICON_FAIL} Cannot connect to Ollama at {settings.ollama_base_url}. "
-                f"Run: ollama serve"
-            )
+                console.print(
+                    f"{ICON_WARN} Ollama model '{settings.ollama_model}' not found. "
+                    f"Available: {', '.join(ollama_models_list[:5])}"
+                )
+        else:
+            console.print(f"{ICON_FAIL} Cannot connect to Ollama at {settings.ollama_base_url}. Run: ollama serve")
 
     console.print()
     console.print("[bold green]Doctor check complete.[/]")

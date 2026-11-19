@@ -194,7 +194,7 @@ def get_workspace_tree(
     root = Path(workspace_root).resolve()
     entries: list[str] = []
 
-    def _walk(current: Path, depth: int, prefix: str = "") -> None:
+    def _walk(current: Path, depth: int) -> None:
         if depth > max_depth or len(entries) >= max_entries:
             return
 
@@ -214,12 +214,13 @@ def get_workspace_tree(
                 if is_excluded_dir(name):
                     continue
                 rel = str(item.relative_to(root)).replace("\\", "/")
-                entries.append(f"{prefix}{name}/")
-                _walk(item, depth + 1, prefix + "  ")
+                entries.append(f"{rel}/")
+                _walk(item, depth + 1)
             else:
                 if is_secret_path(item):
                     continue
-                entries.append(f"{prefix}{name}")
+                rel = str(item.relative_to(root)).replace("\\", "/")
+                entries.append(rel)
 
     _walk(root, 0)
     return entries

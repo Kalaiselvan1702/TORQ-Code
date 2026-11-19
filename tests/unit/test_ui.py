@@ -158,3 +158,47 @@ def test_ui_file_operations_and_search_api(test_client: TestClient, tmp_path: Pa
     # Delete
     res_del = test_client.delete("/api/file?path=src/utils/calc.py")
     assert res_del.status_code == 200
+
+
+def test_ui_create_project_and_persistence(test_client: TestClient, tmp_path: Path) -> None:
+    """Verify creating a new project directory and persistent tracking."""
+    parent_dir = tmp_path / "projects_parent"
+    parent_dir.mkdir()
+
+    res = test_client.post("/api/projects/create", json={
+        "parent_dir": str(parent_dir),
+        "project_name": "Inventory App",
+        "set_active": True,
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "created"
+    assert data["project"]["name"] == "Inventory App"
+    assert (parent_dir / "Inventory App" / "README.md").exists()
+
+    # Verify status reflects active workspace
+    res_status = test_client.get("/api/status")
+    assert res_status.status_code == 200
+    assert "Inventory App" in res_status.json()["workspace_root"]
+
+
+def test_ui_offline_and_privacy_settings(test_client: TestClient) -> None:
+    """Verify offline mode toggle and privacy consent management endpoints."""
+    # Toggle offline only
+    res_off = test_client.post("/api/settings/offline", json={"offline_only": True})
+    assert res_off.status_code == 200
+    assert res_off.json()["offline_only"] is True
+
+    # Check status
+    res_status = test_client.get("/api/status")
+    assert res_status.json()["offline_only"] is True
+    assert res_status.json()["active_provider"] == "ollama"
+
+    # Toggle privacy consent
+    res_priv = test_client.post("/api/settings/privacy", json={
+        "allow_cloud_inference": False,
+        "allow_cloud_code_context": False,
+    })
+    assert res_priv.status_code == 200
+    assert res_priv.json()["allow_cloud_inference"] is False
+    assert res_priv.json()["allow_cloud_code_context"] is False

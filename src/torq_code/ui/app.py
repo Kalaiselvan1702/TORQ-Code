@@ -111,10 +111,84 @@ class ProjectAddRequest(BaseModel):
     path: str
 
 
+class ProjectCreateRequest(BaseModel):
+    """Request to create a new project directory."""
+
+    parent_dir: str
+    project_name: str
+    set_active: bool = True
+
+
 class ProjectRemoveRequest(BaseModel):
     """Request to remove a project from recent list."""
 
     path: str
+
+
+class OfflineToggleRequest(BaseModel):
+    """Request to toggle offline only mode."""
+
+    offline_only: bool
+
+
+class PrivacyUpdateRequest(BaseModel):
+    """Request to update privacy consent settings."""
+
+    allow_cloud_inference: Optional[bool] = None
+    allow_cloud_code_context: Optional[bool] = None
+
+
+def _get_projects_file() -> Path:
+    """Return persistent projects registry JSON path."""
+    config_dir = Path.home() / ".torq"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    return config_dir / "projects.json"
+
+
+def _load_persisted_projects(initial_ws: str) -> list[str]:
+    """Load persistent project list from disk, preserving existing folders."""
+    initial_res = str(Path(initial_ws).resolve())
+    try:
+        f = _get_projects_file()
+        if f.exists():
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                valid = [p for p in data if isinstance(p, str) and Path(p).exists() and Path(p).is_dir()]
+                if initial_res not in valid and Path(initial_res).exists() and Path(initial_res).is_dir():
+                    valid.insert(0, initial_res)
+                if valid:
+                    return valid
+    except Exception as e:
+        logger.warning("Could not load persisted projects: %s", e)
+    return [initial_res]
+
+
+def _save_persisted_projects(projects: list[str]) -> None:
+    """Save persistent project list to disk."""
+    try:
+        f = _get_projects_file()
+        f.write_text(json.dumps(projects, indent=2), encoding="utf-8")
+    except Exception as e:
+        logger.warning("Could not persist projects: %s", e)
+
+
+def _pick_directory_native(initial_dir: Optional[str] = None) -> Optional[str]:
+    """Launch native OS directory picker dialog using Tkinter."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.wm_attributes("-topmost", 1)
+        folder = filedialog.askdirectory(
+            initialdir=initial_dir or str(Path.cwd()),
+            title="TORQ CODE — Select Project Folder"
+        )
+        root.destroy()
+        return str(Path(folder).resolve()) if folder else None
+    except Exception as e:
+        logger.warning("Native directory picker failed: %s", e)
+        return None
 
 
 def _get_git_info(workspace_dir: str) -> dict[str, Any]:
@@ -150,11 +224,17 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     app = FastAPI(title="TORQ CODE Dashboard", version="0.1.0")
     settings = settings or Settings()
     
+    initial_ws_resolved = str(Path(workspace_root).resolve())
+    persisted_projects = _load_persisted_projects(initial_ws_resolved)
+
     # Mutable state for active workspace and selected provider preference
     state_store = {
-        "ws_root": str(Path(workspace_root).resolve()),
-        "recent_workspaces": [str(Path(workspace_root).resolve())],
+        "ws_root": initial_ws_resolved,
+        "recent_workspaces": persisted_projects,
         "preferred_provider": None,
+        "offline_only": False,
+        "allow_cloud_inference": settings.allow_cloud_inference,
+        "allow_cloud_code_context": settings.allow_cloud_code_context,
     }
 
     # Initialize Knowledge Base
@@ -214,27 +294,71 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         sandbox_mgr = DockerSandboxManager()
         is_docker = await sandbox_mgr.is_docker_available()
 
+        # Check Ollama actual reachability
+        ollama_reachable = False
+        ollama_has_model = False
+        if live_settings.is_provider_configured(ProviderName.OLLAMA):
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=0.8) as client:
+                    resp = await client.get(f"{live_settings.ollama_base_url}/api/tags")
+                    if resp.status_code == 200:
+                        ollama_reachable = True
+                        models = resp.json().get("models", [])
+                        model_base = live_settings.ollama_model.split(":")[0].lower()
+                        ollama_has_model = any(m.get("name", "").lower().startswith(model_base) for m in models)
+            except Exception:
+                ollama_reachable = False
+
+        gemini_configured = live_settings.is_provider_configured(ProviderName.GEMINI)
+        groq_configured = live_settings.is_provider_configured(ProviderName.GROQ)
+
         # Determine effective active provider
-        active_prov = state_store["preferred_provider"]
-        if not active_prov or not live_settings.is_provider_configured(ProviderName(active_prov)):
-            for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA]:
-                if live_settings.is_provider_configured(p):
-                    active_prov = p.value
-                    break
+        if state_store.get("offline_only"):
+            active_prov = "ollama"
+        elif state_store.get("preferred_provider"):
+            active_prov = state_store["preferred_provider"]
+        elif gemini_configured:
+            active_prov = "gemini"
+        elif groq_configured:
+            active_prov = "groq"
+        else:
+            active_prov = "ollama"
 
         return {
             "workspace_root": state_store["ws_root"],
             "workspace_name": Path(state_store["ws_root"]).name,
             "recent_workspaces": state_store["recent_workspaces"],
             "git": git_info,
+            "offline_only": state_store.get("offline_only", False),
             "providers": {
-                "gemini": live_settings.is_provider_configured(ProviderName.GEMINI),
-                "groq": live_settings.is_provider_configured(ProviderName.GROQ),
-                "ollama": live_settings.is_provider_configured(ProviderName.OLLAMA),
+                "gemini": gemini_configured,
+                "groq": groq_configured,
+                "ollama": ollama_reachable,
             },
-            "active_provider": active_prov or "ollama",
-            "cloud_inference": live_settings.allow_cloud_inference,
-            "cloud_code_context": live_settings.allow_cloud_code_context,
+            "provider_details": {
+                "gemini": {
+                    "configured": gemini_configured,
+                    "status": "configured" if gemini_configured else "not_configured",
+                    "model": live_settings.gemini_model,
+                },
+                "groq": {
+                    "configured": groq_configured,
+                    "status": "configured" if groq_configured else "not_configured",
+                    "model": live_settings.groq_model,
+                },
+                "ollama": {
+                    "configured": True,
+                    "reachable": ollama_reachable,
+                    "model_available": ollama_has_model,
+                    "status": "operational" if ollama_has_model else ("reachable" if ollama_reachable else "offline"),
+                    "model": live_settings.ollama_model,
+                    "url": live_settings.ollama_base_url,
+                },
+            },
+            "active_provider": active_prov,
+            "cloud_inference": state_store.get("allow_cloud_inference", live_settings.allow_cloud_inference),
+            "cloud_code_context": state_store.get("allow_cloud_code_context", live_settings.allow_cloud_code_context),
             "active_model": live_settings.ollama_model if active_prov == "ollama" else (
                 live_settings.gemini_model if active_prov == "gemini" else live_settings.groq_model
             ),
@@ -248,6 +372,19 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 "notes_count": len(kb.architecture_notes),
             },
         }
+
+    @app.post("/api/workspace/pick-folder")
+    async def pick_folder_endpoint() -> dict[str, Any]:
+        """Invoke native OS directory picker dialog asynchronously."""
+        try:
+            folder = await asyncio.to_thread(_pick_directory_native, state_store.get("ws_root"))
+            if folder:
+                p = Path(folder).resolve()
+                if p.exists() and p.is_dir():
+                    return {"canceled": False, "path": str(p), "name": p.name}
+            return {"canceled": True, "path": None}
+        except Exception as e:
+            return {"canceled": True, "error": str(e)}
 
     @app.get("/api/projects")
     async def get_projects() -> dict[str, Any]:
@@ -284,12 +421,64 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             state_store["recent_workspaces"].remove(target_str)
             state_store["recent_workspaces"].insert(0, target_str)
 
+        _save_persisted_projects(state_store["recent_workspaces"])
         state_store["ws_root"] = target_str
         return {
             "status": "added",
             "active_project": target.name,
             "active_workspace": target_str,
             "git": _get_git_info(target_str),
+        }
+
+    @app.post("/api/projects/create")
+    async def create_project_endpoint(req: ProjectCreateRequest) -> dict[str, Any]:
+        """Create a new project directory under parent_dir and register as active workspace."""
+        parent = Path(req.parent_dir).resolve()
+        if not parent.exists() or not parent.is_dir():
+            raise HTTPException(status_code=400, detail=f"Parent directory '{req.parent_dir}' does not exist.")
+
+        clean_name = req.project_name.strip()
+        if not clean_name or any(c in clean_name for c in '<>:"/\\|?*') or '..' in clean_name:
+            raise HTTPException(status_code=400, detail="Invalid project name. Avoid special characters and path traversal.")
+
+        target = (parent / clean_name).resolve()
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            readme = target / "README.md"
+            if not readme.exists():
+                readme.write_text(f"# {clean_name}\n\nProject initialized with TORQ CODE.\n", encoding="utf-8")
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to create directory: {e}")
+
+        target_str = str(target)
+        if target_str not in state_store["recent_workspaces"]:
+            state_store["recent_workspaces"].insert(0, target_str)
+        else:
+            state_store["recent_workspaces"].remove(target_str)
+            state_store["recent_workspaces"].insert(0, target_str)
+
+        _save_persisted_projects(state_store["recent_workspaces"])
+
+        if req.set_active:
+            state_store["ws_root"] = target_str
+            sessions_store.clear()
+            sessions_store["session-1"] = {
+                "id": "session-1",
+                "name": "Session 1",
+                "mode": ExecutionMode.AGENT.value,
+                "working_memory": None,
+                "history": [],
+            }
+
+        return {
+            "status": "created",
+            "project": {
+                "name": target.name,
+                "path": target_str,
+                "git_branch": _get_git_info(target_str)["branch"],
+                "is_active": req.set_active,
+            },
+            "active_workspace": state_store["ws_root"],
         }
 
     @app.delete("/api/projects")
@@ -301,10 +490,34 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 state_store["recent_workspaces"].remove(target_str)
                 if state_store["ws_root"] == target_str:
                     state_store["ws_root"] = state_store["recent_workspaces"][0]
+                _save_persisted_projects(state_store["recent_workspaces"])
                 return {"status": "removed", "active_workspace": state_store["ws_root"]}
             else:
                 return {"status": "ignored", "message": "Cannot remove the only registered project."}
         raise HTTPException(status_code=404, detail="Project not in recent list.")
+
+    @app.post("/api/settings/offline")
+    async def toggle_offline_endpoint(req: OfflineToggleRequest) -> dict[str, Any]:
+        """Toggle offline only mode."""
+        state_store["offline_only"] = req.offline_only
+        if req.offline_only:
+            state_store["preferred_provider"] = "ollama"
+        else:
+            state_store["preferred_provider"] = None
+        return {"status": "ok", "offline_only": state_store["offline_only"]}
+
+    @app.post("/api/settings/privacy")
+    async def update_privacy_endpoint(req: PrivacyUpdateRequest) -> dict[str, Any]:
+        """Update cloud inference and code-context consent settings."""
+        if req.allow_cloud_inference is not None:
+            state_store["allow_cloud_inference"] = req.allow_cloud_inference
+        if req.allow_cloud_code_context is not None:
+            state_store["allow_cloud_code_context"] = req.allow_cloud_code_context
+        return {
+            "status": "ok",
+            "allow_cloud_inference": state_store["allow_cloud_inference"],
+            "allow_cloud_code_context": state_store["allow_cloud_code_context"],
+        }
 
     @app.get("/api/workspace")
     async def get_workspace_files() -> dict[str, Any]:
@@ -325,7 +538,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         state_store["ws_root"] = str(target)
         if str(target) not in state_store["recent_workspaces"]:
             state_store["recent_workspaces"].insert(0, str(target))
-            state_store["recent_workspaces"] = state_store["recent_workspaces"][:5]
+            state_store["recent_workspaces"] = state_store["recent_workspaces"][:10]
+        else:
+            state_store["recent_workspaces"].remove(str(target))
+            state_store["recent_workspaces"].insert(0, str(target))
+        _save_persisted_projects(state_store["recent_workspaces"])
 
         # Reset session store for new workspace
         sessions_store.clear()

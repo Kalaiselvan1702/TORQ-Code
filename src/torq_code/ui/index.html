@@ -349,18 +349,17 @@
         </div>
       </div>
 
-      <!-- Sidebar Footer: Settings & Offline Mode -->
+      <!-- Sidebar Footer: Settings & Docker Sandbox Status -->
       <div class="p-3 border-t border-white/[0.04] bg-sidebar flex items-center justify-between text-xs text-text-muted">
         <button onclick="openConfigModal()" title="TORQ CODE Settings & Health" class="flex items-center space-x-2 text-text-muted hover:text-white transition">
           <i class="fa-solid fa-gear text-xs"></i>
           <span class="text-[11px] font-sans">Settings</span>
         </button>
 
-        <label class="flex items-center space-x-2 cursor-pointer hover:text-text-secondary transition select-none">
-          <input type="checkbox" id="offline-toggle" onchange="handleOfflineToggle()" class="sr-only peer">
-          <div class="w-7 h-4 bg-surface-card peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-accent-steel border border-white/10"></div>
-          <span class="text-[11px] font-sans">Offline Only</span>
-        </label>
+        <div id="sidebar-docker-status" class="flex items-center space-x-1.5 text-[10px] font-mono text-text-muted" title="Docker Sandbox Isolation Status">
+          <span id="sidebar-docker-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+          <span id="sidebar-docker-label">Docker</span>
+        </div>
       </div>
     </aside>
 
@@ -465,7 +464,7 @@
             <!-- Capsule Bottom Control Row: Attach, Model Selector, Turbo, Mic, Circular Sparkle Action -->
             <div class="flex items-center justify-between pt-1 text-xs select-none">
               
-              <!-- Left: File Attachment (+) & Provider Model Selector -->
+              <!-- Left: File Attachment (+), Provider Model Selector & Offline Only Pill -->
               <div class="flex items-center space-x-2 text-text-muted">
                 <button onclick="triggerFileAttachment()" title="Attach file to prompt" class="w-6 h-6 rounded-md hover:bg-white/[0.06] hover:text-white flex items-center justify-center transition text-sm">
                   <i class="fa-solid fa-plus text-xs"></i>
@@ -475,6 +474,11 @@
                   <span id="active-model-name" class="font-mono text-text-secondary">Gemini 3.8 Flash Medium</span>
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </div>
+
+                <button id="offline-pill-btn" onclick="toggleOfflineMode()" title="Toggle Offline Only (Disables cloud inference, routes to Ollama local)" class="px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-mono text-text-muted hover:text-white flex items-center space-x-1 transition select-none">
+                  <i class="fa-solid fa-cloud-slash text-[9px]"></i>
+                  <span id="offline-pill-text">Offline</span>
+                </button>
               </div>
 
               <!-- Right: Turbo, Mic, and Sparkle Action Button -->
@@ -595,22 +599,83 @@
       <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
         <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
           <i class="fa-regular fa-folder text-accent-steel"></i>
-          <span>Switch Workspace Directory</span>
+          <span>Workspace Management</span>
         </span>
         <button onclick="closeWorkspaceModal()" class="text-text-muted hover:text-white p-1">✕</button>
       </div>
 
-      <div class="space-y-2 text-xs">
-        <label class="text-text-muted font-mono block">Workspace Root Directory:</label>
+      <!-- Action Buttons: Native Open Folder & Create Project -->
+      <div class="space-y-2">
+        <button id="btn-native-pick" onclick="pickFolderNative()" class="w-full py-2.5 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] text-white flex items-center justify-center space-x-2 text-xs font-medium border border-white/10 transition shadow-sm">
+          <i class="fa-regular fa-folder-open text-accent-steel"></i>
+          <span>Open Folder (Native Windows Picker)</span>
+        </button>
+
+        <button onclick="openCreateProjectModal()" class="w-full py-2 px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] text-text-secondary hover:text-white flex items-center justify-center space-x-2 text-xs transition border border-white/[0.05]">
+          <i class="fa-solid fa-folder-plus text-[10px] text-accent-sky"></i>
+          <span>Create New Project Directory...</span>
+        </button>
+      </div>
+
+      <div class="flex items-center space-x-2 my-1">
+        <div class="h-[1px] flex-1 bg-white/[0.06]"></div>
+        <span class="text-[10px] text-text-muted font-mono uppercase">or manual path</span>
+        <div class="h-[1px] flex-1 bg-white/[0.06]"></div>
+      </div>
+
+      <!-- Manual Absolute Path Input -->
+      <div class="space-y-1.5 text-xs">
         <div class="flex space-x-2">
-          <input id="workspace-path-input" type="text" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
-          <button onclick="submitWorkspaceSwitch()" class="px-4 py-2 rounded-xl bg-white text-black font-semibold hover:bg-slate-200 transition">Switch</button>
+          <input id="workspace-path-input" type="text" placeholder="e.g. E:\Aiver\Projects\MyApp" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+          <button onclick="submitWorkspaceSwitch()" class="px-4 py-2 rounded-xl bg-white text-black font-semibold hover:bg-slate-200 transition text-xs">Switch</button>
         </div>
       </div>
 
-      <div class="space-y-1.5 text-xs">
-        <div class="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Recent Workspaces:</div>
-        <div id="recent-workspaces-list" class="space-y-1"></div>
+      <!-- Recent Projects -->
+      <div class="space-y-1.5 text-xs pt-1">
+        <div class="text-[11px] font-semibold text-text-muted uppercase tracking-wider flex items-center justify-between">
+          <span>Recent Workspaces</span>
+          <span class="text-[10px] text-text-muted font-mono">Click to open</span>
+        </div>
+        <div id="recent-workspaces-list" class="space-y-1 max-h-36 overflow-y-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create New Project Modal -->
+  <div id="create-project-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+        <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-solid fa-folder-plus text-accent-sky"></i>
+          <span>Create New Project</span>
+        </span>
+        <button onclick="$('create-project-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="text-text-muted block mb-1">Parent Directory:</label>
+          <div class="flex space-x-2">
+            <input id="new-proj-parent-input" oninput="updateProjectPreview()" type="text" placeholder="E:\Aiver\Projects" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+            <button onclick="pickParentDirNative()" class="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary hover:text-white text-xs transition">Browse...</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-text-muted block mb-1">Project Name:</label>
+          <input id="new-proj-name-input" oninput="updateProjectPreview()" type="text" placeholder="e.g. Inventory Management System" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+        </div>
+
+        <div class="p-2.5 bg-canvas/70 rounded-xl border border-white/[0.05] space-y-1">
+          <span class="text-[10px] text-text-muted uppercase tracking-wider block">Target Location:</span>
+          <div id="new-proj-preview-dir" class="font-mono text-accent-steel text-[11px] truncate select-all">—</div>
+        </div>
+      </div>
+
+      <div class="flex justify-end space-x-2 pt-1">
+        <button onclick="$('create-project-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="submitCreateProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Create & Open Project</button>
       </div>
     </div>
   </div>
@@ -884,6 +949,7 @@
       $('delete-confirm-modal').classList.add('hidden');
       $('search-modal').classList.add('hidden');
       $('add-project-modal').classList.add('hidden');
+      $('create-project-modal').classList.add('hidden');
       $('clear-confirm-modal').classList.add('hidden');
       $('config-modal').classList.add('hidden');
       $('memory-drawer').classList.add('hidden');
@@ -1115,11 +1181,16 @@
         container.appendChild(codeSec);
       }
     }
-        } else {
-          alert('Could not launch IDE automatically: ' + data.message);
+
+    async function openInIDE() {
+      try {
+        const res = await fetch('/api/open-ide', { method: 'POST' });
+        const data = await res.json();
+        if (data.status !== 'ok') {
+          alert('Could not launch IDE: ' + (data.message || 'unknown error'));
         }
       } catch (err) {
-        alert('IDE launch endpoint returned: ' + err);
+        console.warn('IDE launch endpoint:', err);
       }
     }
 
@@ -1652,16 +1723,22 @@
         $('groq-dot').className = data.providers.groq ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
         $('ollama-dot').className = data.providers.ollama ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
 
-        // Sandbox Status
+        // Sidebar Docker Sandbox Status Indicator
         if (data.docker_sandbox && data.docker_sandbox.available) {
-          $('sandbox-indicator').innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span><span>Docker Ready</span>';
-          $('sandbox-indicator').className = 'text-[10px] font-mono text-accent-emerald flex items-center space-x-1';
+          if ($('sidebar-docker-dot')) $('sidebar-docker-dot').className = 'w-1.5 h-1.5 rounded-full bg-accent-emerald';
+          if ($('sidebar-docker-label')) $('sidebar-docker-label').textContent = 'Docker Ready';
         } else {
-          $('sandbox-indicator').innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span><span>Docker Offline</span>';
-          $('sandbox-indicator').className = 'text-[10px] font-mono text-text-muted flex items-center space-x-1';
+          if ($('sidebar-docker-dot')) $('sidebar-docker-dot').className = 'w-1.5 h-1.5 rounded-full bg-slate-600';
+          if ($('sidebar-docker-label')) $('sidebar-docker-label').textContent = 'Docker Offline';
         }
 
-        if (data.active_provider === 'gemini') {
+        // Active Model & Offline status
+        appState.isOfflineOnly = !!data.offline_only;
+        updateOfflinePillUI(appState.isOfflineOnly);
+
+        if (appState.isOfflineOnly) {
+          $('active-model-name').textContent = 'Ollama Local (qwen2.5-coder:7b)';
+        } else if (data.active_provider === 'gemini') {
           $('active-model-name').textContent = 'Gemini 3.8 Flash';
         } else if (data.active_provider === 'groq') {
           $('active-model-name').textContent = 'Groq Free (openai/gpt-oss-120b)';
@@ -1674,8 +1751,14 @@
         recentList.innerHTML = '';
         (data.recent_workspaces || [data.workspace_root]).forEach(p => {
           const item = document.createElement('div');
-          item.className = 'px-2 py-1 rounded-md bg-canvas/60 hover:bg-white/[0.04] cursor-pointer text-[11px] font-mono truncate text-text-secondary hover:text-white transition';
-          item.textContent = p;
+          item.className = 'px-2.5 py-1.5 rounded-lg bg-canvas/60 hover:bg-white/[0.04] cursor-pointer text-[11px] font-mono truncate text-text-secondary hover:text-white transition flex items-center justify-between group';
+          item.innerHTML = `
+            <span class="truncate flex items-center space-x-1.5">
+              <i class="fa-regular fa-folder text-accent-steel text-[10px]"></i>
+              <span class="truncate">${escapeHtml(p)}</span>
+            </span>
+            <span class="text-[9px] font-mono text-text-muted group-hover:text-white shrink-0 ml-1">Open →</span>
+          `;
           item.onclick = () => {
             $('workspace-path-input').value = p;
             submitWorkspaceSwitch();
@@ -1690,15 +1773,32 @@
     async function fetchFiles(rotate = false) {
       const icon = $('files-refresh-icon');
       if (rotate && icon) icon.classList.add('fa-spin');
+      const container = $('file-list');
+      if (!appState.files || appState.files.length === 0) {
+        container.innerHTML = '<div class="text-text-muted italic text-[11px] p-2 flex items-center space-x-1.5"><i class="fa-solid fa-circle-notch fa-spin text-accent-steel text-[10px]"></i><span>Loading workspace files...</span></div>';
+      }
       try {
-        const res = await fetch('/api/workspace');
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch('/api/workspace', { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const data = await res.json();
         appState.files = data.files || [];
         const counter = $('files-counter');
         if (counter) counter.textContent = appState.files.length;
         renderFileTree(appState.files);
-      } catch (err) {}
-      finally {
+      } catch (err) {
+        console.warn('Files fetch error:', err);
+        container.innerHTML = `
+          <div class="text-accent-rose text-[11px] p-2 space-y-1">
+            <div class="flex items-center space-x-1"><i class="fa-solid fa-triangle-exclamation"></i><span>Failed to load files</span></div>
+            <button onclick="fetchFiles(true)" class="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Retry</button>
+          </div>
+        `;
+      } finally {
         if (rotate && icon) setTimeout(() => icon.classList.remove('fa-spin'), 400);
       }
     }
@@ -1717,19 +1817,34 @@
       const container = $('file-list');
       container.innerHTML = '';
       if (!files || files.length === 0) {
-        container.innerHTML = '<div class="text-text-muted italic text-[11px] p-2">No files found</div>';
+        container.innerHTML = '<div class="text-text-muted italic text-[11px] p-2">Empty workspace (0 files)</div>';
         return;
       }
 
       files.forEach(f => {
         const isDir = f.endsWith('/');
-        const cleanName = isDir ? f.slice(0, -1) : f;
-        const depth = (cleanName.match(/\//g) || []).length;
-        const paddingLeft = `${depth * 10 + 6}px`;
+        const cleanPath = isDir ? f.slice(0, -1) : f;
+        const parts = cleanPath.split('/');
+        const depth = parts.length - 1;
+        const name = parts[parts.length - 1];
+
+        // Check if parent directory is collapsed
+        let isVisible = true;
+        for (let i = 1; i <= depth; i++) {
+          const parentDir = parts.slice(0, i).join('/');
+          if (appState.expandedFolders.has(`collapse:${parentDir}`)) {
+            isVisible = false;
+            break;
+          }
+        }
+        if (!isVisible) return;
+
+        const paddingLeft = `${depth * 12 + 6}px`;
 
         let iconClass = 'fa-regular fa-file-code text-accent-steel';
         if (isDir) {
-          iconClass = 'fa-regular fa-folder text-accent-steel';
+          const isCollapsed = appState.expandedFolders.has(`collapse:${cleanPath}`);
+          iconClass = isCollapsed ? 'fa-regular fa-folder text-accent-steel' : 'fa-regular fa-folder-open text-accent-steel';
         } else if (f.endsWith('.py')) {
           iconClass = 'fa-brands fa-python text-accent-sky';
         } else if (f.endsWith('.json')) {
@@ -1742,14 +1857,17 @@
           iconClass = 'fa-regular fa-file text-text-muted';
         }
 
+        const isCollapsed = isDir && appState.expandedFolders.has(`collapse:${cleanPath}`);
+
         const item = document.createElement('div');
-        item.className = 'group py-1 px-1.5 rounded-md hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition';
+        item.className = 'group py-1 px-1.5 rounded-md hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition select-none';
         item.style.paddingLeft = paddingLeft;
         
         item.innerHTML = `
           <div class="flex items-center space-x-1.5 truncate">
+            ${isDir ? `<i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px] text-text-muted w-2.5"></i>` : '<span class="w-2.5"></span>'}
             <i class="${iconClass} text-[10px]"></i>
-            <span class="truncate text-text-secondary group-hover:text-white font-sans">${escapeHtml(cleanName.split('/').pop())}${isDir ? '/' : ''}</span>
+            <span class="truncate text-text-secondary group-hover:text-white font-sans">${escapeHtml(name)}${isDir ? '/' : ''}</span>
           </div>
           <div class="hidden group-hover:flex items-center space-x-1 shrink-0 text-text-muted">
             ${!isDir ? `
@@ -1762,7 +1880,17 @@
           </div>
         `;
 
-        if (!isDir) {
+        if (isDir) {
+          item.onclick = (e) => {
+            const key = `collapse:${cleanPath}`;
+            if (appState.expandedFolders.has(key)) {
+              appState.expandedFolders.delete(key);
+            } else {
+              appState.expandedFolders.add(key);
+            }
+            renderFileTree(appState.files);
+          };
+        } else {
           item.onclick = () => previewFile(f);
         }
         container.appendChild(item);
@@ -2101,41 +2229,205 @@
     }
 
     // Offline Only Handler
-    function handleOfflineToggle(forceOffline = false) {
-      const toggle = $('offline-toggle');
-      if (forceOffline) toggle.checked = true;
-      if (toggle.checked) {
-        $('active-model-name').textContent = 'Ollama Local (Offline Only)';
-        $('mode-context-label').textContent = `${appState.activeMode} Mode • Offline Local`;
-      } else {
-        fetchStatus();
+    async function toggleOfflineMode(targetState = null) {
+      const newState = targetState !== null ? targetState : !appState.isOfflineOnly;
+      try {
+        const res = await fetch('/api/settings/offline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ offline_only: newState }),
+        });
+        if (res.ok) {
+          appState.isOfflineOnly = newState;
+          updateOfflinePillUI(newState);
+          fetchStatus();
+        }
+      } catch (err) {
+        console.warn('Failed to toggle offline mode:', err);
       }
     }
 
-    // System Configuration Modal
+    function updateOfflinePillUI(isOffline) {
+      appState.isOfflineOnly = isOffline;
+      const btn = $('offline-pill-btn');
+      const text = $('offline-pill-text');
+      if (btn && text) {
+        if (isOffline) {
+          btn.className = 'px-2 py-0.5 rounded-md bg-accent-emerald/15 border border-accent-emerald/40 text-[10px] font-mono text-accent-emerald font-semibold flex items-center space-x-1 transition select-none shadow-sm';
+          text.textContent = 'Offline Mode';
+        } else {
+          btn.className = 'px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-mono text-text-muted hover:text-white flex items-center space-x-1 transition select-none';
+          text.textContent = 'Offline';
+        }
+      }
+    }
+
+    // Native Directory Picker & Project Creation
+    async function pickFolderNative() {
+      const btn = $('btn-native-pick');
+      const oldHtml = btn ? btn.innerHTML : '';
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-xs"></i><span>Opening folder dialog...</span>';
+      try {
+        const res = await fetch('/api/workspace/pick-folder', { method: 'POST' });
+        const data = await res.json();
+        if (!data.canceled && data.path) {
+          $('workspace-path-input').value = data.path;
+          await submitWorkspaceSwitch();
+        }
+      } catch (err) {
+        alert('Could not open folder picker: ' + err.message);
+      } finally {
+        if (btn) btn.innerHTML = oldHtml;
+      }
+    }
+
+    function openCreateProjectModal() {
+      closeAllModals();
+      $('create-project-modal').classList.remove('hidden');
+      const parentDefault = appState.workspaceRoot ? appState.workspaceRoot.split('\\').slice(0, -1).join('\\') : 'E:\\Aiver\\Projects';
+      $('new-proj-parent-input').value = parentDefault;
+      $('new-proj-name-input').value = '';
+      $('new-proj-preview-dir').textContent = '—';
+      $('new-proj-name-input').focus();
+    }
+
+    function updateProjectPreview() {
+      const parent = $('new-proj-parent-input').value.trim();
+      const name = $('new-proj-name-input').value.trim();
+      const preview = $('new-proj-preview-dir');
+      if (parent && name) {
+        preview.textContent = parent.endsWith('\\') || parent.endsWith('/') ? `${parent}${name}` : `${parent}\\${name}`;
+      } else {
+        preview.textContent = '—';
+      }
+    }
+
+    async function pickParentDirNative() {
+      try {
+        const res = await fetch('/api/workspace/pick-folder', { method: 'POST' });
+        const data = await res.json();
+        if (!data.canceled && data.path) {
+          $('new-proj-parent-input').value = data.path;
+          updateProjectPreview();
+        }
+      } catch (err) {}
+    }
+
+    async function submitCreateProject() {
+      const parent = $('new-proj-parent-input').value.trim();
+      const name = $('new-proj-name-input').value.trim();
+      if (!parent || !name) {
+        alert('Please specify both parent directory and project name.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/projects/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parent_dir: parent, project_name: name, set_active: true }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Failed to create project.');
+          return;
+        }
+        $('create-project-modal').classList.add('hidden');
+        fetchStatus();
+        fetchProjects();
+        fetchFiles();
+        fetchSessions();
+      } catch (err) {
+        alert('Error creating project: ' + err.message);
+      }
+    }
+
+    // System Configuration Modal & Privacy Consent
     async function openConfigModal() {
       $('config-modal').classList.remove('hidden');
       try {
         const res = await fetch('/api/status');
         const data = await res.json();
+        const provDetails = data.provider_details || {};
+        const ollamaDetails = provDetails.ollama || {};
+        
         $('config-details-content').innerHTML = `
           <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-2">
-            <div class="font-semibold text-text-primary">Inference Providers</div>
-            <div class="flex justify-between"><span>Gemini API Key:</span><span class="${data.providers.gemini ? 'text-accent-emerald' : 'text-text-muted'} font-mono">${data.providers.gemini ? 'Configured' : 'Not Set'}</span></div>
-            <div class="flex justify-between"><span>Groq API Key:</span><span class="${data.providers.groq ? 'text-accent-emerald' : 'text-text-muted'} font-mono">${data.providers.groq ? 'Configured' : 'Not Set'}</span></div>
-            <div class="flex justify-between"><span>Ollama Local URL:</span><span class="${data.providers.ollama ? 'text-accent-emerald' : 'text-text-muted'} font-mono">${data.providers.ollama ? 'http://localhost:11434' : 'Unavailable'}</span></div>
+            <div class="font-semibold text-text-primary flex items-center justify-between">
+              <span>Inference Providers</span>
+              <span class="text-[10px] text-accent-steel font-mono">Order: Gemini → Groq → Ollama</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Gemini 3.8 Flash:</span>
+              <span class="${data.providers.gemini ? 'text-accent-emerald font-semibold' : 'text-text-muted'} font-mono">${data.providers.gemini ? 'Configured (Primary)' : 'Not Set'}</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Groq API (Free fallback):</span>
+              <span class="${data.providers.groq ? 'text-accent-emerald font-semibold' : 'text-text-muted'} font-mono">${data.providers.groq ? 'Configured (Fallback)' : 'Not Set'}</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Ollama Local (Offline fallback):</span>
+              <span class="${ollamaDetails.reachable ? 'text-accent-emerald font-semibold' : 'text-accent-rose'} font-mono">${ollamaDetails.reachable ? 'Operational (' + ollamaDetails.model + ')' : 'Offline (Run: ollama serve)'}</span>
+            </div>
           </div>
+
           <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-2">
             <div class="font-semibold text-text-primary">Docker Sandbox Environment</div>
-            <div class="flex justify-between"><span>Sandbox Isolation:</span><span class="font-mono text-accent-steel">--network none (Rootless)</span></div>
-            <div class="flex justify-between"><span>Container Daemon:</span><span class="${data.docker_sandbox.available ? 'text-accent-emerald' : 'text-text-muted'} font-mono">${data.docker_sandbox.available ? 'Active (torq-sandbox:latest)' : 'Offline'}</span></div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Sandbox Isolation:</span>
+              <span class="font-mono text-accent-steel">--network none (Rootless, Least-Privilege)</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Container Daemon:</span>
+              <span class="${data.docker_sandbox.available ? 'text-accent-emerald font-semibold' : 'text-text-muted'} font-mono">${data.docker_sandbox.available ? 'Active (' + data.docker_sandbox.image + ')' : 'Offline'}</span>
+            </div>
           </div>
+
           <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-2">
-            <div class="font-semibold text-text-primary">Privacy & Egress Boundary (ADR-003)</div>
-            <div class="flex justify-between"><span>Cloud Inference Allowed:</span><span class="font-mono ${data.cloud_inference ? 'text-accent-emerald' : 'text-text-muted'}">${data.cloud_inference ? 'Enabled' : 'Disabled (Local-only)'}</span></div>
-            <div class="flex justify-between"><span>Cloud Code Context:</span><span class="font-mono ${data.cloud_code_context ? 'text-accent-emerald' : 'text-text-muted'}">${data.cloud_code_context ? 'Enabled' : 'Disabled'}</span></div>
+            <div class="font-semibold text-text-primary">Privacy & Egress Consent (ADR-003)</div>
+            <div class="flex justify-between items-center text-xs">
+              <div>
+                <span class="text-text-primary block">Cloud Inference Allowed:</span>
+                <span class="text-[10px] text-text-muted">Allows Gemini/Groq API calls</span>
+              </div>
+              <button onclick="toggleCloudInference(${data.cloud_inference})" class="px-2.5 py-1 rounded-lg ${data.cloud_inference ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
+                ${data.cloud_inference ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+            <div class="flex justify-between items-center text-xs pt-1 border-t border-white/[0.04]">
+              <div>
+                <span class="text-text-primary block">Cloud Code Context Sharing:</span>
+                <span class="text-[10px] text-text-muted">When disabled, raw workspace code is never transmitted</span>
+              </div>
+              <button onclick="toggleCloudCodeContext(${data.cloud_code_context})" class="px-2.5 py-1 rounded-lg ${data.cloud_code_context ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
+                ${data.cloud_code_context ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
           </div>
         `;
+      } catch (err) {}
+    }
+
+    async function toggleCloudInference(currentVal) {
+      try {
+        await fetch('/api/settings/privacy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allow_cloud_inference: !currentVal }),
+        });
+        openConfigModal();
+        fetchStatus();
+      } catch (err) {}
+    }
+
+    async function toggleCloudCodeContext(currentVal) {
+      try {
+        await fetch('/api/settings/privacy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allow_cloud_code_context: !currentVal }),
+        });
+        openConfigModal();
+        fetchStatus();
       } catch (err) {}
     }
 
