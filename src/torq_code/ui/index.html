@@ -197,6 +197,35 @@
       background-color: rgba(0, 0, 0, 0.75);
       backdrop-filter: blur(4px);
     }
+
+    /* Typography & Font Smoothing */
+    body {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+
+    /* Popover Micro-interactions */
+    #model-popover {
+      transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Tactile Micro-interactions */
+    button, input, textarea, select {
+      transition-property: color, background-color, border-color, opacity, transform;
+      transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+      transition-duration: 150ms;
+    }
+
+    /* Respect reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, ::before, ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body class="bg-canvas text-text-primary flex flex-col h-screen overflow-hidden font-sans antialiased selection:bg-slate-700/40 selection:text-white">
@@ -232,15 +261,8 @@
       </button>
     </div>
 
-    <!-- Middle Area: Git Branch + Quick Search Bar -->
+    <!-- Middle Area: Quick Search Bar -->
     <div class="flex items-center space-x-2">
-      <!-- Git Branch Context -->
-      <button onclick="openBranchPopover(event)" title="Git Branch Context" class="flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[11px] font-mono text-text-muted hover:text-white transition">
-        <i class="fa-solid fa-code-branch text-[10px] text-accent-steel"></i>
-        <span id="header-branch-name">main</span>
-        <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
-      </button>
-
       <!-- Quick Codebase Search Trigger -->
       <button onclick="openSearchModal()" title="Search Files & Code (⌘K / Ctrl+K)" class="hidden sm:flex items-center space-x-2 px-2.5 py-0.5 rounded bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] text-[11px] text-text-muted hover:text-text-primary transition font-sans">
         <i class="fa-solid fa-magnifying-glass text-[10px]"></i>
@@ -292,7 +314,7 @@
 
       <!-- PROJECTS Section (Actual registered projects) -->
       <div class="px-3 pt-2 pb-1">
-        <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5 px-1">
+        <div class="flex items-center justify-between text-[11px] font-medium text-text-muted mb-1.5 px-1">
           <span>Projects</span>
           <div class="flex items-center space-x-1">
             <button onclick="openAddProjectModal()" title="Open/Add Project Directory" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
@@ -314,7 +336,7 @@
 
       <!-- WORKSPACE FILES Section (File Explorer for Active Project) -->
       <div class="flex-1 overflow-y-auto px-3 py-1 flex flex-col min-h-0">
-        <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5 px-1">
+        <div class="flex items-center justify-between text-[11px] font-medium text-text-muted mb-1.5 px-1">
           <div class="flex items-center space-x-1.5">
             <span>Workspace Files</span>
             <span id="files-counter" class="text-[10px] text-text-muted font-mono bg-white/[0.04] px-1.5 py-0.2 rounded">0</span>
@@ -389,11 +411,11 @@
           </div>
 
           <!-- Clean Welcome Typography -->
-          <h1 class="text-2xl md:text-3xl font-normal text-white tracking-tight text-center px-4">
+          <h1 class="text-2xl font-normal text-white tracking-tight text-center px-4">
             Welcome to TORQ CODE
           </h1>
-          <p class="text-xs text-text-muted mt-2 font-mono tracking-wider uppercase text-center opacity-70">
-            Autonomous Local Coding Agent • Model-Directed Execution
+          <p class="text-xs text-text-muted mt-1.5 font-sans text-center">
+            Autonomous local coding agent with model-directed execution
           </p>
 
         </div>
@@ -427,17 +449,12 @@
           
           <div id="input-capsule" class="bg-[#14151b] border border-white/[0.08] rounded-[24px] shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3 px-4 transition-all duration-150 focus-within:border-white/20">
             
-            <!-- Capsule Top Metadata Row: Workspace + Branch (Left), Mode Segmented Pills (Right) -->
+            <!-- Capsule Top Metadata Row: Workspace (Left), Mode Segmented Pills (Right) -->
             <div class="flex items-center justify-between pb-2 text-[11px] select-none border-b border-white/[0.04]">
               <div class="flex items-center space-x-2 text-text-muted">
                 <button onclick="openWorkspaceModal()" class="hover:text-text-primary cursor-pointer flex items-center space-x-1.5 py-0.5 px-2 rounded-md hover:bg-white/[0.04] transition">
                   <i class="fa-regular fa-folder text-[11px] text-accent-steel"></i>
-                  <span id="capsule-ws-name" class="font-mono text-text-secondary">test_workspace</span>
-                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
-                </button>
-                <button onclick="openBranchPopover(event)" class="hover:text-text-primary cursor-pointer flex items-center space-x-1.5 py-0.5 px-2 rounded-md hover:bg-white/[0.04] transition">
-                  <i class="fa-solid fa-code-branch text-[11px]"></i>
-                  <span id="capsule-branch-name" class="font-mono text-text-secondary">main</span>
+                  <span id="capsule-ws-name" class="font-sans text-xs text-text-secondary">test_workspace</span>
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </button>
               </div>
@@ -461,7 +478,7 @@
               class="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted/60 focus:outline-none resize-none max-h-36 py-2.5 leading-relaxed font-sans"
             ></textarea>
 
-            <!-- Capsule Bottom Control Row: Attach, Model Selector, Turbo, Mic, Circular Sparkle Action -->
+            <!-- Capsule Bottom Control Row: Attach, Model Selector, Offline Pill, Mic, Circular Sparkle Action -->
             <div class="flex items-center justify-between pt-1 text-xs select-none">
               
               <!-- Left: File Attachment (+), Provider Model Selector & Offline Only Pill -->
@@ -471,35 +488,28 @@
                 </button>
 
                 <div onclick="openModelPopover(event)" class="flex items-center space-x-1.5 hover:text-text-primary cursor-pointer px-2 py-0.5 rounded-md hover:bg-white/[0.04] text-[11px] transition">
-                  <span id="active-model-name" class="font-mono text-text-secondary">Gemini 3.8 Flash Medium</span>
+                  <span id="active-model-name" class="font-sans text-xs text-text-secondary">Gemini 3.8 Flash Medium</span>
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </div>
 
-                <button id="offline-pill-btn" onclick="toggleOfflineMode()" title="Toggle Offline Only (Disables cloud inference, routes to Ollama local)" class="px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-mono text-text-muted hover:text-white flex items-center space-x-1 transition select-none">
+                <button id="offline-pill-btn" onclick="toggleOfflineMode()" title="Toggle Offline Only (Disables cloud inference, routes to Ollama local)" class="px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-sans text-text-muted hover:text-white flex items-center space-x-1 transition select-none">
                   <i class="fa-solid fa-cloud-slash text-[9px]"></i>
                   <span id="offline-pill-text">Offline</span>
                 </button>
               </div>
 
-              <!-- Right: Turbo, Mic, and Sparkle Action Button -->
+              <!-- Right: Mic and Sparkle Action Button -->
               <div class="flex items-center space-x-2">
-                <!-- Turbo / Offline Mode Selector -->
-                <button onclick="handleOfflineToggle()" title="Toggle Turbo / Offline Execution" class="flex items-center space-x-1 text-text-muted hover:text-white px-2 py-0.5 rounded-md hover:bg-white/[0.04] text-[11px] transition font-mono">
-                  <i class="fa-solid fa-shield-halved text-[10px] text-accent-steel"></i>
-                  <span id="turbo-label">Turbo</span>
-                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
-                </button>
-
                 <!-- Voice / Microphone Trigger -->
-                <button onclick="alert('Voice input is ready and waiting for audio capture.')" title="Dictate prompt" class="w-6 h-6 rounded-md hover:bg-white/[0.06] text-text-muted hover:text-white flex items-center justify-center transition">
+                <button onclick="alert('Voice input is ready and waiting for audio capture.')" title="Dictate prompt" class="w-6 h-6 rounded-md hover:bg-white/[0.06] text-text-muted hover:text-white flex items-center justify-center transition active:scale-[0.96]">
                   <i class="fa-solid fa-microphone text-xs"></i>
                 </button>
 
                 <!-- Circular Action / Submit Sparkle Button -->
-                <button id="send-btn" onclick="submitTask()" title="Execute (Enter)" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0">
+                <button id="send-btn" onclick="submitTask()" title="Execute (Enter)" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0 active:scale-[0.96]">
                   <span id="btn-icon">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L12 2Z"/>
+                      <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L12 22Z"/>
                     </svg>
                   </span>
                   <span id="btn-spinner" class="hidden text-xs">
@@ -512,8 +522,8 @@
 
           </div>
 
-          <div class="text-[10px] text-text-muted/60 text-center mt-2 font-mono">
-            Enter to send • Shift + Enter for new line • Ctrl+B to toggle sidebar • ⌘K to search
+          <div class="text-[11px] text-text-muted/60 text-center mt-2 font-sans tracking-normal select-none">
+            Press Enter to send · Shift + Enter for new line · Ctrl+B to toggle sidebar · ⌘K to search
           </div>
 
         </div>
@@ -680,16 +690,10 @@
     </div>
   </div>
 
-  <!-- Git Branch Popover -->
-  <div id="branch-popover" class="hidden fixed bg-surface-card border border-white/[0.08] rounded-xl shadow-2xl p-2 z-50 w-52 text-xs font-mono space-y-1">
-    <div class="text-[10px] text-text-muted uppercase tracking-wider px-2 py-1 border-b border-white/[0.04]">Switch Git Branch</div>
-    <div id="branch-options-list" class="space-y-0.5"></div>
-  </div>
-
   <!-- Model & Provider Popover -->
   <div id="model-popover" class="hidden fixed bg-surface-card border border-white/[0.08] rounded-2xl shadow-2xl p-3 z-50 w-80 text-xs space-y-2.5">
     <div class="flex items-center justify-between border-b border-white/[0.04] pb-1.5">
-      <span class="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Inference Provider Cascade</span>
+      <span class="text-[11px] font-medium text-text-muted">Inference Provider Cascade</span>
       <span class="text-[10px] text-accent-steel font-mono">Zero Extra Cost</span>
     </div>
     <div id="models-options-list" class="space-y-1.5"></div>
@@ -940,7 +944,6 @@
 
     function closeAllModals() {
       $('workspace-modal').classList.add('hidden');
-      $('branch-popover').classList.add('hidden');
       $('model-popover').classList.add('hidden');
       $('file-modal').classList.add('hidden');
       $('create-file-modal').classList.add('hidden');
@@ -1033,7 +1036,6 @@
             <div class="flex items-center space-x-2 truncate">
               <i class="fa-regular ${isActive ? 'fa-folder-open text-accent-steel' : 'fa-folder text-text-muted'} text-[11px]"></i>
               <span class="truncate font-sans font-medium">${escapeHtml(p.name)}</span>
-              <span class="text-[9px] font-mono text-text-muted">(${escapeHtml(p.git_branch)})</span>
             </div>
             <div class="flex items-center space-x-1.5 shrink-0">
               ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>' : `
@@ -1535,7 +1537,7 @@
           <p class="text-text-secondary leading-relaxed">${escapeHtml(errorMessage)}</p>
           <div class="flex items-center space-x-2 pt-2 border-t border-white/[0.06]">
             ${retryPrompt ? `<button onclick="setPrompt('${escapeHtml(retryPrompt)}'); submitTask();" class="px-3 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-text-primary text-xs font-medium transition flex items-center space-x-1.5"><i class="fa-solid fa-rotate-right text-[10px]"></i><span>Retry Request</span></button>` : ''}
-            <button onclick="handleOfflineToggle(true); if('${escapeHtml(retryPrompt)}') { setPrompt('${escapeHtml(retryPrompt)}'); submitTask(); }" class="px-3 py-1 rounded-lg bg-surface-elevated hover:bg-surface-cardHover text-text-secondary text-xs transition">Switch to Offline Mode</button>
+            <button onclick="toggleOfflineMode(true); if('${escapeHtml(retryPrompt)}') { setPrompt('${escapeHtml(retryPrompt)}'); submitTask(); }" class="px-3 py-1 rounded-lg bg-surface-elevated hover:bg-surface-cardHover text-text-secondary text-xs transition">Switch to Offline Mode</button>
           </div>
         </div>
       `;
@@ -1716,8 +1718,6 @@
 
         $('header-ws-name').textContent = appState.workspaceName;
         $('capsule-ws-name').textContent = appState.workspaceName;
-        $('header-branch-name').textContent = appState.git.branch || 'main';
-        $('capsule-branch-name').textContent = appState.git.branch || 'main';
         
         $('gemini-dot').className = data.providers.gemini ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
         $('groq-dot').className = data.providers.groq ? 'w-1.5 h-1.5 rounded-full bg-accent-emerald' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
@@ -2115,69 +2115,45 @@
       }
     }
 
-    // Git Branch Popover
-    function openBranchPopover(e) {
-      e.stopPropagation();
-      const popover = $('branch-popover');
-      if (!popover.classList.contains('hidden')) {
+    // Model & Provider Popover
+    let modelPopoverTrigger = null;
+
+    function closeModelPopover() {
+      const popover = $('model-popover');
+      if (popover) {
         popover.classList.add('hidden');
+      }
+      modelPopoverTrigger = null;
+      document.removeEventListener('click', closeModelPopoverOnce);
+      document.removeEventListener('keydown', handleModelPopoverKeydown);
+      window.removeEventListener('resize', closeModelPopover);
+    }
+
+    function handleModelPopoverKeydown(e) {
+      if (e.key === 'Escape') {
+        closeModelPopover();
+      }
+    }
+
+    function closeModelPopoverOnce(e) {
+      const popover = $('model-popover');
+      if (!popover || popover.contains(e.target) || (modelPopoverTrigger && modelPopoverTrigger.contains(e.target))) {
         return;
       }
-
-      const rect = e.currentTarget.getBoundingClientRect();
-      popover.style.top = `${rect.bottom + 6}px`;
-      popover.style.left = `${rect.left}px`;
-
-      const list = $('branch-options-list');
-      list.innerHTML = '';
-      (appState.git.branches || ['main']).forEach(b => {
-        const isCurrent = b === appState.git.branch;
-        const item = document.createElement('div');
-        item.className = `px-2 py-1.5 rounded-lg cursor-pointer flex items-center justify-between text-xs transition ${
-          isCurrent ? 'bg-white/[0.08] text-white font-medium' : 'text-text-muted hover:text-white hover:bg-white/[0.04]'
-        }`;
-        item.innerHTML = `
-          <span>${escapeHtml(b)}</span>
-          ${isCurrent ? '<i class="fa-solid fa-check text-accent-emerald text-[10px]"></i>' : ''}
-        `;
-        item.onclick = () => selectBranch(b);
-        list.appendChild(item);
-      });
-
-      popover.classList.remove('hidden');
-      document.addEventListener('click', closeBranchPopoverOnce);
+      closeModelPopover();
     }
 
-    function closeBranchPopoverOnce() {
-      $('branch-popover').classList.add('hidden');
-      document.removeEventListener('click', closeBranchPopoverOnce);
-    }
-
-    async function selectBranch(branch) {
-      try {
-        const res = await fetch('/api/branch/switch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ branch: branch }),
-        });
-        if (res.ok) {
-          fetchStatus();
-        }
-      } catch (err) {}
-    }
-
-    // Model & Provider Popover
     async function openModelPopover(e) {
       e.stopPropagation();
       const popover = $('model-popover');
+      if (!popover) return;
+
       if (!popover.classList.contains('hidden')) {
-        popover.classList.add('hidden');
+        closeModelPopover();
         return;
       }
 
-      const rect = e.currentTarget.getBoundingClientRect();
-      popover.style.top = `${rect.bottom + 6}px`;
-      popover.style.left = `${Math.min(rect.left, window.innerWidth - 330)}px`;
+      modelPopoverTrigger = e.currentTarget;
 
       try {
         const res = await fetch('/api/models');
@@ -2188,33 +2164,62 @@
         list.innerHTML = '';
         appState.models.forEach(m => {
           const item = document.createElement('div');
-          item.className = `p-2 rounded-xl border cursor-pointer transition ${
+          item.className = `p-2.5 rounded-xl border cursor-pointer transition ${
             m.configured ? 'hover:bg-white/[0.04] border-white/[0.06]' : 'opacity-40 border-dashed border-white/[0.04] cursor-not-allowed'
           }`;
           item.innerHTML = `
             <div class="flex items-center justify-between">
               <span class="font-medium text-text-primary flex items-center space-x-1.5">
                 <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-600'}"></span>
-                <span>${escapeHtml(m.name)}</span>
+                <span class="font-sans">${escapeHtml(m.name)}</span>
               </span>
               <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${m.configured ? 'Ready' : 'Not Set'}</span>
             </div>
-            <div class="text-[10px] text-text-muted mt-1 leading-snug">${escapeHtml(m.description)}</div>
+            <div class="text-[10px] text-text-muted mt-1 leading-snug font-sans">${escapeHtml(m.description)}</div>
           `;
           if (m.configured) {
-            item.onclick = () => selectProvider(m.id);
+            item.onclick = (evt) => {
+              evt.stopPropagation();
+              selectProvider(m.id);
+              closeModelPopover();
+            };
           }
           list.appendChild(item);
         });
       } catch (err) {}
 
+      // Measure dimensions
+      popover.style.visibility = 'hidden';
       popover.classList.remove('hidden');
-      document.addEventListener('click', closeModelPopoverOnce);
-    }
 
-    function closeModelPopoverOnce() {
-      $('model-popover').classList.add('hidden');
-      document.removeEventListener('click', closeModelPopoverOnce);
+      const rect = modelPopoverTrigger.getBoundingClientRect();
+      const popoverHeight = popover.offsetHeight || 260;
+      const popoverWidth = popover.offsetWidth || 320;
+      const spaceAbove = rect.top;
+      const spaceBelow = window.innerHeight - rect.bottom;
+
+      // Intelligent Upward/Downward positioning:
+      // If triggered near the bottom (composer) or when more space above than below, open UPWARD
+      let top;
+      if (spaceBelow < popoverHeight + 16 || spaceAbove > spaceBelow) {
+        top = rect.top - popoverHeight - 8;
+      } else {
+        top = rect.bottom + 8;
+      }
+
+      // Clamp inside viewport
+      top = Math.max(12, Math.min(top, window.innerHeight - popoverHeight - 12));
+      let left = Math.max(12, Math.min(rect.left, window.innerWidth - popoverWidth - 16));
+
+      popover.style.top = `${Math.round(top)}px`;
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.visibility = 'visible';
+
+      setTimeout(() => {
+        document.addEventListener('click', closeModelPopoverOnce);
+        document.addEventListener('keydown', handleModelPopoverKeydown);
+        window.addEventListener('resize', closeModelPopover);
+      }, 0);
     }
 
     async function selectProvider(providerId) {
