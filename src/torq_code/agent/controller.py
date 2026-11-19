@@ -154,6 +154,7 @@ class AgentController:
         max_iterations: Optional[int] = None,
         initial_working_memory: Optional[WorkingMemory] = None,
         knowledge_base: Optional[CommonKnowledgeBase] = None,
+        cancellation_token: Optional[Any] = None,
     ) -> RunState:
         """Run the model-directed task execution loop in the requested mode."""
         # 1. Initialize Run State with Mode and Working Memory
@@ -209,6 +210,13 @@ class AgentController:
 
         # 4. Main Execution Loop
         while state.iteration < state.max_iterations:
+            if cancellation_token and cancellation_token.is_set():
+                logger.info("Task execution cancelled before iteration %d", state.iteration)
+                state.set_phase(RunPhase.CANCELLED)
+                state.final_report = "Execution stopped by you."
+                state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "iteration": state.iteration})
+                return state
+
             state.iteration += 1
             logger.info("Agent iteration %d/%d (Mode: %s)", state.iteration, state.max_iterations, mode.value)
 
@@ -226,11 +234,24 @@ class AgentController:
             # Call ModelGateway
             try:
                 response = await self.gateway.complete(request)
+            except asyncio.CancelledError:
+                logger.info("Inference cancelled by asyncio.")
+                state.set_phase(RunPhase.CANCELLED)
+                state.final_report = "Execution stopped by you."
+                state.record_event(EventType.RUN_CANCELLED, {"reason": "asyncio_cancelled", "iteration": state.iteration})
+                return state
             except Exception as e:
                 logger.error("Inference failed: %s", e)
                 state.error = str(e)
                 state.set_phase(RunPhase.FAILED)
                 state.record_event(EventType.RUN_FAILED, {"error": str(e)})
+                return state
+
+            if cancellation_token and cancellation_token.is_set():
+                logger.info("Task execution cancelled after inference in iteration %d", state.iteration)
+                state.set_phase(RunPhase.CANCELLED)
+                state.final_report = "Execution stopped by you."
+                state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "iteration": state.iteration})
                 return state
 
             state.active_provider = response.provider
@@ -300,6 +321,13 @@ class AgentController:
                     continue
 
             elif isinstance(action, ToolCallAction):
+                if cancellation_token and cancellation_token.is_set():
+                    logger.info("Task execution cancelled before executing tool '%s'", action.tool_name)
+                    state.set_phase(RunPhase.CANCELLED)
+                    state.final_report = "Execution stopped by you."
+                    state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "tool": action.tool_name})
+                    return state
+
                 state.set_phase(RunPhase.ACTING)
                 call_id = action.call_id or f"call_{state.iteration}"
 
@@ -368,10 +396,23 @@ class AgentController:
                             summary_msg = (tool_result.output or tool_result.error or "")[:120].strip()
                             state.working_memory.record_verification(action.tool_name, tool_result.success, summary_msg)
 
+                except asyncio.CancelledError:
+                    logger.info("Tool execution cancelled by asyncio.")
+                    state.set_phase(RunPhase.CANCELLED)
+                    state.final_report = "Execution stopped by you."
+                    state.record_event(EventType.RUN_CANCELLED, {"reason": "asyncio_cancelled", "tool": action.tool_name})
+                    return state
                 except ToolError as e:
                     observation = f"Tool Error: {e}"
                 except Exception as e:
                     observation = f"Unexpected execution error: {type(e).__name__}: {e}"
+
+                if cancellation_token and cancellation_token.is_set():
+                    logger.info("Task execution cancelled after tool '%s'", action.tool_name)
+                    state.set_phase(RunPhase.CANCELLED)
+                    state.final_report = "Execution stopped by you."
+                    state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled_after_tool", "tool": action.tool_name})
+                    return state
 
                 state.set_phase(RunPhase.OBSERVING)
                 state.record_event(EventType.TOOL_RESULT, {

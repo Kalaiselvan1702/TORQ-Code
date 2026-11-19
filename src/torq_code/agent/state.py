@@ -60,6 +60,7 @@ class EventType(str, Enum):
     REPAIR_ATTEMPTED = "repair_attempted"
     RUN_COMPLETED = "run_completed"
     RUN_FAILED = "run_failed"
+    RUN_CANCELLED = "run_cancelled"
 
 
 class LedgerEvent(BaseModel):

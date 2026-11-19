@@ -108,3 +108,37 @@ async def test_controller_respects_iteration_limit(tmp_path):
     assert "maximum allowed iterations" in state.final_report
     assert state.iteration == 3
     assert gateway.complete.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_controller_cancellation_token(tmp_path):
+    import asyncio
+    settings = Settings()
+    gateway = MagicMock()
+
+    gateway.complete = AsyncMock(return_value=InferenceResponse(
+        provider="gemini",
+        model="gemini-3.8-flash",
+        kind=ResponseKind.TOOL_CALLS,
+        tool_calls=[ToolCallRequest(
+            call_id="call_1",
+            name="get_project_structure",
+            arguments={},
+        )],
+    ))
+
+    registry = create_default_registry()
+    controller = AgentController(settings=settings, gateway=gateway, registry=registry)
+
+    cancel_event = asyncio.Event()
+    cancel_event.set()
+
+    state = await controller.execute_task(
+        "Cancel test",
+        str(tmp_path),
+        cancellation_token=cancel_event,
+    )
+
+    assert state.phase == RunPhase.CANCELLED
+    assert state.final_report == "Execution stopped by you."
+    assert gateway.complete.call_count == 0

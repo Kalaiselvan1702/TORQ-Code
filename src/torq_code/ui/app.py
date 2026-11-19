@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from torq_code.agent.controller import AgentController
 from torq_code.agent.memory import CommonKnowledgeBase, ExecutionMode, WorkingMemory
+from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import ProviderName, Settings
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
@@ -36,6 +38,7 @@ class AttachedFile(BaseModel):
 class TaskRequest(BaseModel):
     """Task submission payload with session, mode, and attachments."""
 
+    run_id: Optional[str] = None
     session_id: str = "session-1"
     task: str
     mode: ExecutionMode = ExecutionMode.AGENT
@@ -227,7 +230,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     initial_ws_resolved = str(Path(workspace_root).resolve())
     persisted_projects = _load_persisted_projects(initial_ws_resolved)
 
-    # Mutable state for active workspace and selected provider preference
+    # Mutable state for active workspace, provider preference, and execution tracking
     state_store = {
         "ws_root": initial_ws_resolved,
         "recent_workspaces": persisted_projects,
@@ -235,7 +238,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         "offline_only": False,
         "allow_cloud_inference": settings.allow_cloud_inference,
         "allow_cloud_code_context": settings.allow_cloud_code_context,
+        "active_run_id": None,
     }
+
+    # Active running tasks registry for instant cancellation
+    active_runs: dict[str, dict[str, Any]] = {}
 
     # Initialize Knowledge Base
     def _get_knowledge_base() -> CommonKnowledgeBase:
@@ -331,6 +338,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "recent_workspaces": state_store["recent_workspaces"],
             "git": git_info,
             "offline_only": state_store.get("offline_only", False),
+            "active_run_id": state_store.get("active_run_id"),
+            "is_executing": state_store.get("active_run_id") is not None,
             "providers": {
                 "gemini": gemini_configured,
                 "groq": groq_configured,
@@ -498,13 +507,46 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     @app.post("/api/settings/offline")
     async def toggle_offline_endpoint(req: OfflineToggleRequest) -> dict[str, Any]:
-        """Toggle offline only mode."""
+        """Toggle offline only mode with deliberate confirmation and Ollama verification."""
+        is_active = state_store.get("active_run_id") is not None
+        live_settings = Settings()
+
+        # Probe Ollama readiness
+        ollama_reachable = False
+        ollama_has_model = False
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=0.8) as client:
+                resp = await client.get(f"{live_settings.ollama_base_url}/api/tags")
+                if resp.status_code == 200:
+                    ollama_reachable = True
+                    models = resp.json().get("models", [])
+                    model_base = live_settings.ollama_model.split(":")[0].lower()
+                    ollama_has_model = any(m.get("name", "").lower().startswith(model_base) for m in models)
+        except Exception:
+            ollama_reachable = False
+
         state_store["offline_only"] = req.offline_only
         if req.offline_only:
             state_store["preferred_provider"] = "ollama"
         else:
             state_store["preferred_provider"] = None
-        return {"status": "ok", "offline_only": state_store["offline_only"]}
+
+        msg = "Offline mode takes effect on subsequent runs." if is_active else (
+            "Offline mode enabled." if req.offline_only else "Offline mode disabled."
+        )
+        resp_data: dict[str, Any] = {
+            "status": "ok" if (not req.offline_only or ollama_reachable) else "warning",
+            "offline_only": state_store["offline_only"],
+            "ollama_available": ollama_reachable,
+            "ollama_operational": ollama_reachable and ollama_has_model,
+            "active_run_pending": is_active,
+            "message": msg,
+        }
+        if req.offline_only and not ollama_reachable:
+            resp_data["warning"] = "Cannot connect to Ollama at http://localhost:11434. Run 'ollama serve' to enable local inference."
+
+        return resp_data
 
     @app.post("/api/settings/privacy")
     async def update_privacy_endpoint(req: PrivacyUpdateRequest) -> dict[str, Any]:
@@ -814,7 +856,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         task_settings = Settings()
         
         # Configure provider preference
-        if req.offline:
+        if req.offline or state_store.get("offline_only"):
             task_settings.model_provider_order = [ProviderName.OLLAMA]
         elif req.preferred_provider:
             pref = ProviderName(req.preferred_provider)
@@ -824,6 +866,20 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             pref = ProviderName(state_store["preferred_provider"])
             order = [pref] + [p for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA] if p != pref]
             task_settings.model_provider_order = order
+
+        run_id = req.run_id or f"run-{uuid.uuid4().hex[:8]}"
+        cancellation_token = asyncio.Event()
+        current_async_task = asyncio.current_task()
+
+        active_runs[run_id] = {
+            "run_id": run_id,
+            "session_id": req.session_id,
+            "cancellation_token": cancellation_token,
+            "asyncio_task": current_async_task,
+            "status": "running",
+            "mode": req.mode.value,
+        }
+        state_store["active_run_id"] = run_id
 
         # Ensure session exists in store
         if req.session_id not in sessions_store:
@@ -870,21 +926,43 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             # Auto-approve safe mutations in Web UI; dangerous ones are bounded
             approval_callback=lambda op, details: True,
         )
+        active_runs[run_id]["controller"] = controller
 
-        state = await controller.execute_task(
-            task=full_task,
-            workspace_root=state_store["ws_root"],
-            mode=req.mode,
-            max_iterations=req.max_iterations,
-            initial_working_memory=initial_wm,
-            knowledge_base=kb,
-        )
+        try:
+            state = await controller.execute_task(
+                task=full_task,
+                workspace_root=state_store["ws_root"],
+                mode=req.mode,
+                max_iterations=req.max_iterations,
+                initial_working_memory=initial_wm,
+                knowledge_base=kb,
+                cancellation_token=cancellation_token,
+            )
+        except asyncio.CancelledError:
+            logger.info("Task execution for run %s was cancelled by client.", run_id)
+            state = RunState(
+                run_id=run_id,
+                task=full_task,
+                workspace_root=state_store["ws_root"],
+                mode=req.mode,
+            )
+            state.set_phase(RunPhase.CANCELLED)
+            state.final_report = "Execution stopped by you."
+            state.record_event(EventType.RUN_CANCELLED, {"reason": "client_cancelled"})
+        finally:
+            if run_id in active_runs:
+                active_runs[run_id]["status"] = "cancelled" if getattr(state, "phase", None) == RunPhase.CANCELLED else "completed"
+            if state_store.get("active_run_id") == run_id:
+                state_store["active_run_id"] = None
 
         # Save run state to .torq/runs/
-        state.save_to_disk()
+        try:
+            state.save_to_disk()
+        except Exception:
+            pass
 
-        # Update session working memory and history
-        if state.working_memory:
+        # Update session working memory and history (only if completed or has updates)
+        if state.working_memory and state.phase != RunPhase.CANCELLED:
             session["working_memory"] = state.working_memory.model_dump()
             kb.sync_with_memory(state.working_memory)
             _save_knowledge_base(kb)
@@ -909,6 +987,43 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         session["history"].append({"user": req.task, "agent": response_payload})
 
         return response_payload
+
+    @app.post("/api/runs/{run_id}/cancel")
+    async def cancel_run(run_id: str) -> dict[str, Any]:
+        """Cancel an active execution run by ID or 'active'."""
+        target_run = None
+        target_id = run_id
+        if run_id == "active" or not run_id:
+            active_id = state_store.get("active_run_id")
+            if active_id and active_id in active_runs:
+                target_id = active_id
+                target_run = active_runs[active_id]
+            else:
+                for rid, rdata in active_runs.items():
+                    if rdata.get("status") == "running":
+                        target_id = rid
+                        target_run = rdata
+                        break
+        else:
+            target_run = active_runs.get(run_id)
+
+        if not target_run:
+            return {"status": "not_found", "message": f"Run '{run_id}' not found or already completed."}
+
+        target_run["status"] = "cancelling"
+        token = target_run.get("cancellation_token")
+        if token:
+            token.set()
+        task = target_run.get("asyncio_task")
+        if task and not task.done():
+            task.cancel()
+
+        return {"status": "cancelled", "run_id": target_id, "message": "Execution cancellation signaled."}
+
+    @app.post("/api/task/cancel")
+    async def cancel_active_task() -> dict[str, Any]:
+        """Cancel the currently active task execution."""
+        return await cancel_run("active")
 
     @app.post("/api/ide/open")
     async def open_in_ide() -> dict[str, Any]:

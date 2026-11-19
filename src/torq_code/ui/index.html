@@ -206,7 +206,7 @@
     }
 
     /* Popover Micro-interactions */
-    #model-popover {
+    #model-popover, #offline-confirm-popover {
       transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
     }
 
@@ -492,24 +492,25 @@
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </div>
 
-                <button id="offline-pill-btn" onclick="toggleOfflineMode()" title="Toggle Offline Only (Disables cloud inference, routes to Ollama local)" class="px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-sans text-text-muted hover:text-white flex items-center space-x-1 transition select-none">
-                  <i class="fa-solid fa-cloud-slash text-[9px]"></i>
+                <button id="offline-pill-btn" onclick="openOfflineConfirmPopover(event)" title="Offline inference mode (Ollama local)" class="flex items-center space-x-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-sans text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition select-none cursor-pointer">
+                  <span id="offline-indicator-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600 transition-colors"></span>
                   <span id="offline-pill-text">Offline</span>
                 </button>
               </div>
 
-              <!-- Right: Mic and Sparkle Action Button -->
+              <!-- Right: Mic and Circular Action Button -->
               <div class="flex items-center space-x-2">
                 <!-- Voice / Microphone Trigger -->
                 <button onclick="alert('Voice input is ready and waiting for audio capture.')" title="Dictate prompt" class="w-6 h-6 rounded-md hover:bg-white/[0.06] text-text-muted hover:text-white flex items-center justify-center transition active:scale-[0.96]">
                   <i class="fa-solid fa-microphone text-xs"></i>
                 </button>
 
-                <!-- Circular Action / Submit Sparkle Button -->
-                <button id="send-btn" onclick="submitTask()" title="Execute (Enter)" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0 active:scale-[0.96]">
-                  <span id="btn-icon">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L12 22Z"/>
+                <!-- Circular Action / Submit & Stop Button -->
+                <button id="send-btn" onclick="handleSendButtonClick()" title="Send prompt (Enter)" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0 active:scale-[0.96] opacity-40 cursor-not-allowed">
+                  <span id="btn-icon" class="flex items-center justify-center">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="12" y1="19" x2="12" y2="5"></line>
+                      <polyline points="5 12 12 5 19 12"></polyline>
                     </svg>
                   </span>
                   <span id="btn-spinner" class="hidden text-xs">
@@ -697,6 +698,28 @@
       <span class="text-[10px] text-accent-steel font-mono">Zero Extra Cost</span>
     </div>
     <div id="models-options-list" class="space-y-1.5"></div>
+  </div>
+
+  <!-- Offline Mode Confirmation Popover -->
+  <div id="offline-confirm-popover" class="hidden fixed bg-[#181920] border border-white/[0.1] rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5 z-50 w-72 text-xs space-y-3 font-sans popover-transition select-none">
+    <div class="space-y-1">
+      <div id="offline-confirm-title" class="font-medium text-white text-xs">Enable Offline Mode?</div>
+      <p id="offline-confirm-desc" class="text-[11px] text-text-muted leading-relaxed">
+        TORQ will use local Ollama inference. Gemini and Groq will not be contacted for new runs.
+      </p>
+    </div>
+    <div id="offline-warning-msg" class="hidden p-2 rounded-lg bg-accent-amber/10 border border-accent-amber/20 text-accent-amber text-[10px] leading-snug"></div>
+    <div id="offline-active-run-notice" class="hidden p-2 rounded-lg bg-accent-sky/10 border border-accent-sky/20 text-accent-sky text-[10px] leading-snug">
+      An agent run is currently in progress. This change will take effect on subsequent runs.
+    </div>
+    <div class="flex items-center justify-end space-x-2 pt-1 border-t border-white/[0.05]">
+      <button onclick="closeOfflineConfirmPopover()" class="px-2.5 py-1 rounded-lg text-text-muted hover:text-white hover:bg-white/[0.06] transition text-[11px]">
+        Cancel
+      </button>
+      <button id="offline-confirm-action-btn" onclick="confirmOfflineToggle()" class="px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-black font-medium transition text-[11px] shadow-sm">
+        Enable Offline
+      </button>
+    </div>
   </div>
 
   <!-- File Preview & Editor Modal -->
@@ -945,6 +968,7 @@
     function closeAllModals() {
       $('workspace-modal').classList.add('hidden');
       $('model-popover').classList.add('hidden');
+      if ($('offline-confirm-popover')) $('offline-confirm-popover').classList.add('hidden');
       $('file-modal').classList.add('hidden');
       $('create-file-modal').classList.add('hidden');
       $('create-dir-modal').classList.add('hidden');
@@ -1200,6 +1224,7 @@
       const input = $('task-input');
       input.value = text;
       input.focus();
+      if (typeof updateSendButtonState === 'function') updateSendButtonState();
     }
 
     // Quick Action Trigger (Executes action immediately)
@@ -1386,6 +1411,7 @@
       if (appState.attachedFiles.length === 0) {
         container.classList.add('hidden');
         container.innerHTML = '';
+        if (typeof updateSendButtonState === 'function') updateSendButtonState();
         return;
       }
       container.classList.remove('hidden');
@@ -1396,6 +1422,7 @@
           <button onclick="appState.attachedFiles.splice(${i}, 1); renderAttachments();" class="hover:text-accent-rose ml-1 text-text-muted">✕</button>
         </span>
       `).join('');
+      if (typeof updateSendButtonState === 'function') updateSendButtonState();
     }
 
     // Message Feed Rendering
@@ -1546,6 +1573,127 @@
       stream.scrollTop = stream.scrollHeight;
     }
 
+    // Execution and Cancellation Management
+    appState.activeAbortController = null;
+    appState.activeRunId = null;
+    appState.isStopping = false;
+
+    function handleSendButtonClick() {
+      if (appState.isExecuting) {
+        stopExecution();
+      } else {
+        submitTask();
+      }
+    }
+
+    function updateSendButtonState() {
+      const sendBtn = $('send-btn');
+      const btnIcon = $('btn-icon');
+      const btnSpinner = $('btn-spinner');
+      if (!sendBtn || !btnIcon) return;
+
+      if (appState.isExecuting) {
+        // PROCESSING STATE: Square Stop Icon
+        sendBtn.title = 'Stop execution';
+        sendBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+        sendBtn.classList.add('opacity-100', 'cursor-pointer');
+        btnIcon.innerHTML = `
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+          </svg>
+        `;
+        if (appState.isStopping) {
+          btnIcon.classList.add('hidden');
+          btnSpinner.classList.remove('hidden');
+        } else {
+          btnIcon.classList.remove('hidden');
+          btnSpinner.classList.add('hidden');
+        }
+      } else {
+        // IDLE STATE: Upward Arrow Send Icon
+        sendBtn.title = 'Send prompt (Enter)';
+        btnIcon.innerHTML = `
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line>
+            <polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+        `;
+        btnIcon.classList.remove('hidden');
+        btnSpinner.classList.add('hidden');
+
+        const input = $('task-input');
+        const hasContent = (input && input.value.trim().length > 0) || (appState.attachedFiles && appState.attachedFiles.length > 0);
+        if (hasContent) {
+          sendBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+          sendBtn.classList.add('opacity-100', 'cursor-pointer');
+        } else {
+          sendBtn.classList.add('opacity-40', 'cursor-not-allowed');
+          sendBtn.classList.remove('opacity-100', 'cursor-pointer');
+        }
+      }
+    }
+
+    async function stopExecution() {
+      if (!appState.isExecuting || appState.isStopping) return;
+      appState.isStopping = true;
+
+      const sendBtn = $('send-btn');
+      if (sendBtn) {
+        sendBtn.title = 'Stopping execution...';
+        $('btn-icon').classList.add('hidden');
+        $('btn-spinner').classList.remove('hidden');
+      }
+
+      // Abort client request
+      if (appState.activeAbortController) {
+        try {
+          appState.activeAbortController.abort();
+        } catch (e) {}
+      }
+
+      // Signal backend cancellation
+      try {
+        const runId = appState.activeRunId || 'active';
+        await fetch(`/api/runs/${runId}/cancel`, { method: 'POST' });
+      } catch (err) {
+        try {
+          await fetch('/api/task/cancel', { method: 'POST' });
+        } catch (e) {}
+      }
+
+      // Hide progress card and render stopped notice
+      $('in-progress-card').classList.add('hidden');
+      appendStoppedCard();
+
+      appState.isExecuting = false;
+      appState.isStopping = false;
+      appState.activeAbortController = null;
+      appState.activeRunId = null;
+
+      updateSendButtonState();
+      fetchFiles();
+      fetchSessions();
+    }
+
+    function appendStoppedCard() {
+      const list = $('messages-list');
+      const div = document.createElement('div');
+      div.className = 'agent-turn flex flex-col space-y-2';
+      div.innerHTML = `
+        <div class="bg-surface-card border border-white/[0.08] rounded-2xl p-4 text-xs shadow-lg space-y-2">
+          <div class="flex items-center space-x-2 text-text-muted font-medium">
+            <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span class="text-text-primary">TORQ CODE</span>
+            <span class="text-[10px] text-accent-steel font-mono">Stopped by you</span>
+          </div>
+          <p class="text-text-secondary leading-relaxed">Execution was stopped. Any unapproved changes in isolated sandbox snapshots have been discarded.</p>
+        </div>
+      `;
+      list.appendChild(div);
+      const stream = $('chat-stream');
+      stream.scrollTop = stream.scrollHeight;
+    }
+
     // Task Submission
     async function submitTask() {
       if (appState.isExecuting) return;
@@ -1564,12 +1712,11 @@
 
       // Set In-Progress State
       appState.isExecuting = true;
-      const sendBtn = $('send-btn');
-      const btnIcon = $('btn-icon');
-      const btnSpinner = $('btn-spinner');
-      sendBtn.disabled = true;
-      btnIcon.classList.add('hidden');
-      btnSpinner.classList.remove('hidden');
+      appState.isStopping = false;
+      appState.activeRunId = 'run-' + Math.random().toString(36).substring(2, 10);
+      appState.activeAbortController = new AbortController();
+
+      updateSendButtonState();
 
       const progressCard = $('in-progress-card');
       $('progress-mode-label').textContent = `${appState.activeMode.toUpperCase()} Mode`;
@@ -1577,10 +1724,11 @@
       const stream = $('chat-stream');
       stream.scrollTop = stream.scrollHeight;
 
-      const offline = $('offline-toggle').checked;
+      const offline = !!appState.isOfflineOnly;
 
       try {
         const payload = {
+          run_id: appState.activeRunId,
           session_id: appState.activeSessionId,
           task: task,
           mode: appState.activeMode,
@@ -1592,6 +1740,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: appState.activeAbortController.signal,
         });
 
         if (!res.ok) {
@@ -1601,17 +1750,26 @@
 
         const data = await res.json();
         progressCard.classList.add('hidden');
-        appendAgentCard(data);
+        if (data.phase === 'cancelled') {
+          appendStoppedCard();
+        } else {
+          appendAgentCard(data);
+        }
         fetchFiles();
         fetchSessions();
       } catch (err) {
         progressCard.classList.add('hidden');
-        appendErrorCard(err.message, task);
+        if (err.name === 'AbortError') {
+          // Cancellation was already handled by stopExecution()
+        } else {
+          appendErrorCard(err.message, task);
+        }
       } finally {
         appState.isExecuting = false;
-        sendBtn.disabled = false;
-        btnIcon.classList.remove('hidden');
-        btnSpinner.classList.add('hidden');
+        appState.isStopping = false;
+        appState.activeAbortController = null;
+        appState.activeRunId = null;
+        updateSendButtonState();
       }
     }
 
@@ -2233,36 +2391,164 @@
       } catch (err) {}
     }
 
-    // Offline Only Handler
-    async function toggleOfflineMode(targetState = null) {
-      const newState = targetState !== null ? targetState : !appState.isOfflineOnly;
+    // Offline Mode Confirmation & Management
+    let offlinePopoverTrigger = null;
+
+    function openOfflineConfirmPopover(e) {
+      if (e) e.stopPropagation();
+      const popover = $('offline-confirm-popover');
+      if (!popover) return;
+
+      if (!popover.classList.contains('hidden')) {
+        closeOfflineConfirmPopover();
+        return;
+      }
+
+      offlinePopoverTrigger = e ? e.currentTarget : $('offline-pill-btn');
+
+      const isCurrentlyOffline = !!appState.isOfflineOnly;
+      const titleEl = $('offline-confirm-title');
+      const descEl = $('offline-confirm-desc');
+      const actionBtn = $('offline-confirm-action-btn');
+      const warningEl = $('offline-warning-msg');
+      const activeNoticeEl = $('offline-active-run-notice');
+
+      // Safeguard check for active runs
+      if (appState.isExecuting) {
+        activeNoticeEl.classList.remove('hidden');
+      } else {
+        activeNoticeEl.classList.add('hidden');
+      }
+
+      if (!isCurrentlyOffline) {
+        // When currently online -> ask to enable
+        titleEl.textContent = 'Enable Offline Mode?';
+        descEl.textContent = 'TORQ will use local Ollama inference. Gemini and Groq will not be contacted for new runs.';
+        actionBtn.textContent = 'Enable Offline';
+        actionBtn.className = 'px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-black font-medium transition text-[11px] shadow-sm';
+        actionBtn.disabled = false;
+
+        // Check if Ollama is available
+        const ollamaReady = appState.providers && appState.providers.ollama;
+        if (!ollamaReady) {
+          warningEl.textContent = "Warning: Cannot connect to Ollama at http://localhost:11434. Please run 'ollama serve' first.";
+          warningEl.classList.remove('hidden');
+          actionBtn.disabled = true;
+          actionBtn.className = 'px-3 py-1 rounded-lg bg-white/20 text-text-muted cursor-not-allowed font-medium transition text-[11px]';
+        } else {
+          warningEl.classList.add('hidden');
+        }
+      } else {
+        // When currently offline -> ask to disable
+        titleEl.textContent = 'Disable Offline Mode?';
+        descEl.textContent = 'TORQ will restore the configured Gemini → Groq → Ollama provider priority for new runs.';
+        actionBtn.textContent = 'Disable Offline';
+        actionBtn.className = 'px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-black font-medium transition text-[11px] shadow-sm';
+        actionBtn.disabled = false;
+        warningEl.classList.add('hidden');
+      }
+
+      popover.style.visibility = 'hidden';
+      popover.classList.remove('hidden');
+
+      const rect = offlinePopoverTrigger ? offlinePopoverTrigger.getBoundingClientRect() : { top: 700, bottom: 730, left: 100 };
+      const popoverHeight = popover.offsetHeight || 160;
+      const popoverWidth = popover.offsetWidth || 288;
+      const spaceAbove = rect.top;
+      const spaceBelow = window.innerHeight - rect.bottom;
+
+      let top = (spaceBelow < popoverHeight + 16 || spaceAbove > spaceBelow)
+        ? rect.top - popoverHeight - 8
+        : rect.bottom + 8;
+      top = Math.max(12, Math.min(top, window.innerHeight - popoverHeight - 12));
+      let left = Math.max(12, Math.min(rect.left - 20, window.innerWidth - popoverWidth - 16));
+
+      popover.style.top = `${Math.round(top)}px`;
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.visibility = 'visible';
+
+      setTimeout(() => {
+        document.addEventListener('click', closeOfflineConfirmPopoverOnce);
+        document.addEventListener('keydown', handleOfflineConfirmKeydown);
+        window.addEventListener('resize', closeOfflineConfirmPopover);
+      }, 0);
+    }
+
+    function closeOfflineConfirmPopover() {
+      const popover = $('offline-confirm-popover');
+      if (popover) {
+        popover.classList.add('hidden');
+      }
+      offlinePopoverTrigger = null;
+      document.removeEventListener('click', closeOfflineConfirmPopoverOnce);
+      document.removeEventListener('keydown', handleOfflineConfirmKeydown);
+      window.removeEventListener('resize', closeOfflineConfirmPopover);
+    }
+
+    function closeOfflineConfirmPopoverOnce(e) {
+      const popover = $('offline-confirm-popover');
+      if (!popover || popover.contains(e.target) || (offlinePopoverTrigger && offlinePopoverTrigger.contains(e.target))) {
+        return;
+      }
+      closeOfflineConfirmPopover();
+    }
+
+    function handleOfflineConfirmKeydown(e) {
+      if (e.key === 'Escape') {
+        closeOfflineConfirmPopover();
+      }
+    }
+
+    async function confirmOfflineToggle() {
+      const targetState = !appState.isOfflineOnly;
+      const actionBtn = $('offline-confirm-action-btn');
+      if (actionBtn) actionBtn.disabled = true;
+
       try {
         const res = await fetch('/api/settings/offline', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ offline_only: newState }),
+          body: JSON.stringify({ offline_only: targetState }),
         });
-        if (res.ok) {
-          appState.isOfflineOnly = newState;
-          updateOfflinePillUI(newState);
+        const data = await res.json();
+        if (data.status === 'ok') {
+          appState.isOfflineOnly = data.offline_only;
+          updateOfflinePillUI(data.offline_only);
+          closeOfflineConfirmPopover();
           fetchStatus();
+        } else if (data.status === 'warning') {
+          const warningEl = $('offline-warning-msg');
+          warningEl.textContent = data.error || 'Ollama is offline.';
+          warningEl.classList.remove('hidden');
+          if (actionBtn) {
+            actionBtn.disabled = true;
+            actionBtn.className = 'px-3 py-1 rounded-lg bg-white/20 text-text-muted cursor-not-allowed font-medium transition text-[11px]';
+          }
         }
       } catch (err) {
         console.warn('Failed to toggle offline mode:', err);
+        closeOfflineConfirmPopover();
       }
     }
 
+    async function toggleOfflineMode(targetState = null) {
+      openOfflineConfirmPopover();
+    }
+
     function updateOfflinePillUI(isOffline) {
-      appState.isOfflineOnly = isOffline;
-      const btn = $('offline-pill-btn');
+      appState.isOfflineOnly = !!isOffline;
+      const dot = $('offline-indicator-dot');
       const text = $('offline-pill-text');
-      if (btn && text) {
+      const btn = $('offline-pill-btn');
+      if (dot && text && btn) {
         if (isOffline) {
-          btn.className = 'px-2 py-0.5 rounded-md bg-accent-emerald/15 border border-accent-emerald/40 text-[10px] font-mono text-accent-emerald font-semibold flex items-center space-x-1 transition select-none shadow-sm';
-          text.textContent = 'Offline Mode';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-accent-emerald shadow-[0_0_6px_rgba(52,211,153,0.6)]';
+          text.className = 'font-sans text-[11px] text-text-primary font-medium';
+          btn.title = 'Offline inference active (Ollama local) · Click to configure';
         } else {
-          btn.className = 'px-2 py-0.5 rounded-md border border-white/[0.08] hover:border-white/20 text-[10px] font-mono text-text-muted hover:text-white flex items-center space-x-1 transition select-none';
-          text.textContent = 'Offline';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-600';
+          text.className = 'font-sans text-[11px] text-text-muted';
+          btn.title = 'Offline mode (Ollama local) · Click to configure';
         }
       }
     }
@@ -2440,17 +2726,20 @@
       $('config-modal').classList.add('hidden');
     }
 
-    // Auto-resize textarea & Enter key submit
+    // Auto-resize textarea, input monitoring & Enter key submit
     const taskInput = $('task-input');
     taskInput.addEventListener('input', () => {
       taskInput.style.height = 'auto';
       taskInput.style.height = Math.min(taskInput.scrollHeight, 160) + 'px';
+      updateSendButtonState();
     });
 
     taskInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        submitTask();
+        if (!appState.isExecuting) {
+          submitTask();
+        }
       }
     });
 
@@ -2459,6 +2748,7 @@
     fetchProjects();
     fetchFiles();
     fetchSessions();
+    updateSendButtonState();
   </script>
 </body>
 </html>

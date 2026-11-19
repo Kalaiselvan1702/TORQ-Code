@@ -202,3 +202,36 @@ def test_ui_offline_and_privacy_settings(test_client: TestClient) -> None:
     assert res_priv.status_code == 200
     assert res_priv.json()["allow_cloud_inference"] is False
     assert res_priv.json()["allow_cloud_code_context"] is False
+
+
+def test_ui_run_cancellation_endpoints(test_client: TestClient) -> None:
+    """Verify run cancellation endpoints for graceful execution stopping."""
+    # Cancel unknown run returns not_found
+    res = test_client.post("/api/runs/nonexistent-run/cancel")
+    assert res.status_code == 200
+    assert res.json()["status"] == "not_found"
+
+    # Cancel active task when none is running returns not_found
+    res_active = test_client.post("/api/task/cancel")
+    assert res_active.status_code == 200
+    assert res_active.json()["status"] == "not_found"
+
+
+def test_ui_index_contains_stop_button_and_offline_popover(test_client: TestClient) -> None:
+    """Verify index.html contains offline confirmation and stop button components."""
+    res = test_client.get("/")
+    assert res.status_code == 200
+    html = res.text
+
+    # Offline confirmation popover
+    assert "id=\"offline-confirm-popover\"" in html
+    assert "Enable Offline Mode?" in html
+    assert "openOfflineConfirmPopover" in html
+    assert "confirmOfflineToggle" in html
+
+    # Send / Stop button transformation
+    assert "id=\"send-btn\"" in html
+    assert "handleSendButtonClick" in html
+    assert "stopExecution" in html
+    assert "updateSendButtonState" in html
+    assert "Stopped by you" in html
