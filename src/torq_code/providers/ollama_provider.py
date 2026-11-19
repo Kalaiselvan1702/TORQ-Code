@@ -62,6 +62,7 @@ class OllamaProvider(BaseProvider):
         self._settings = settings
         self._base_url = settings.ollama_base_url.rstrip("/")
         self._model_id = settings.ollama_model
+        self._resolved_model_id: str | None = None
         self._timeout = settings.model_request_timeout_seconds
 
     @property
@@ -134,6 +135,40 @@ class OllamaProvider(BaseProvider):
 
         return messages
 
+    async def _resolve_actual_model_name(self, client: httpx.AsyncClient | None = None) -> str:
+        """Resolve model name case-insensitively against installed Ollama models."""
+        if self._resolved_model_id:
+            return self._resolved_model_id
+
+        try:
+            should_close = False
+            if client is None:
+                client = httpx.AsyncClient(timeout=3.0)
+                should_close = True
+            try:
+                resp = await client.get(f"{self._base_url}/api/tags")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+                    target_lower = self._model_id.lower()
+                    for m in models:
+                        if m.lower() == target_lower:
+                            self._resolved_model_id = m
+                            return m
+                    # Try matching prefix before tag or prefix with default tag
+                    target_base = target_lower.split(":")[0]
+                    for m in models:
+                        if m.lower().startswith(target_base):
+                            self._resolved_model_id = m
+                            return m
+            finally:
+                if should_close:
+                    await client.aclose()
+        except Exception:
+            pass
+
+        return self._model_id
+
     async def complete(self, request: InferenceRequest) -> InferenceResponse:
         """Send inference request to local Ollama."""
         start = time.monotonic()
@@ -142,17 +177,18 @@ class OllamaProvider(BaseProvider):
             messages = self._build_messages(request)
             messages = self._inject_schema_instruction(messages, request.tools)
 
-            payload: dict[str, Any] = {
-                "model": self._model_id,
-                "messages": messages,
-                "stream": False,
-                "format": "json",  # Request JSON output mode
-            }
-
-            if request.temperature is not None:
-                payload["options"] = {"temperature": request.temperature}
-
             async with httpx.AsyncClient(timeout=self._timeout) as client:
+                model_name = await self._resolve_actual_model_name(client)
+                payload: dict[str, Any] = {
+                    "model": model_name,
+                    "messages": messages,
+                    "stream": False,
+                    "format": "json",  # Request JSON output mode
+                }
+
+                if request.temperature is not None:
+                    payload["options"] = {"temperature": request.temperature}
+
                 response = await client.post(
                     f"{self._base_url}/api/chat",
                     json=payload,
@@ -273,12 +309,12 @@ class OllamaProvider(BaseProvider):
                 response.raise_for_status()
                 data = response.json()
 
-                # Check if the configured model is available
+                # Check if the configured model is available (case-insensitive)
                 models = [m.get("name", "") for m in data.get("models", [])]
-                # Ollama uses name:tag format, check with and without tag
                 model_base = self._model_id.split(":")[0].lower()
                 for m in models:
-                    if m.lower().startswith(model_base):
+                    if m.lower() == self._model_id.lower() or m.lower().startswith(model_base):
+                        self._resolved_model_id = m
                         return ProviderHealth.HEALTHY
 
                 logger.info(

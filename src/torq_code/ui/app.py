@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import subprocess
@@ -20,6 +21,7 @@ from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import ProviderName, Settings
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
+from torq_code.providers.ollama_runtime import OllamaRuntimeManager
 from torq_code.tools.registry import create_default_registry
 from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
 
@@ -224,7 +226,16 @@ def _get_git_info(workspace_dir: str) -> dict[str, Any]:
 
 def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> FastAPI:
     """Factory creating the FastAPI Web Dashboard app."""
-    app = FastAPI(title="TORQ CODE Dashboard", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Asynchronously verify or launch Ollama background service without blocking startup
+        try:
+            asyncio.create_task(OllamaRuntimeManager.get_instance().ensure_running(timeout=4.0))
+        except Exception as e:
+            logger.warning("Ollama background launch task error: %s", e)
+        yield
+
+    app = FastAPI(title="TORQ CODE Dashboard", version="0.1.0", lifespan=lifespan)
     settings = settings or Settings()
     
     initial_ws_resolved = str(Path(workspace_root).resolve())
@@ -301,21 +312,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         sandbox_mgr = DockerSandboxManager()
         is_docker = await sandbox_mgr.is_docker_available()
 
-        # Check Ollama actual reachability
-        ollama_reachable = False
+        # Check Ollama actual reachability & installed models using runtime manager
+        ollama_mgr = OllamaRuntimeManager.get_instance()
+        ollama_reachable = await ollama_mgr.is_server_reachable()
+        ollama_installed_models: list[str] = []
         ollama_has_model = False
-        if live_settings.is_provider_configured(ProviderName.OLLAMA):
-            try:
-                import httpx
-                async with httpx.AsyncClient(timeout=0.8) as client:
-                    resp = await client.get(f"{live_settings.ollama_base_url}/api/tags")
-                    if resp.status_code == 200:
-                        ollama_reachable = True
-                        models = resp.json().get("models", [])
-                        model_base = live_settings.ollama_model.split(":")[0].lower()
-                        ollama_has_model = any(m.get("name", "").lower().startswith(model_base) for m in models)
-            except Exception:
-                ollama_reachable = False
+
+        if ollama_reachable:
+            installed = await ollama_mgr.get_installed_models()
+            ollama_installed_models = [str(m) for m in installed]
+            ollama_has_model = ollama_mgr.is_model_installed_in_list(live_settings.ollama_model, installed)
 
         gemini_configured = live_settings.is_provider_configured(ProviderName.GEMINI)
         groq_configured = live_settings.is_provider_configured(ProviderName.GROQ)
@@ -362,6 +368,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     "model_available": ollama_has_model,
                     "status": "operational" if ollama_has_model else ("reachable" if ollama_reachable else "offline"),
                     "model": live_settings.ollama_model,
+                    "installed_models": ollama_installed_models,
+                    "executable_found": ollama_mgr.find_ollama_executable() is not None,
                     "url": live_settings.ollama_base_url,
                 },
             },
@@ -507,24 +515,21 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     @app.post("/api/settings/offline")
     async def toggle_offline_endpoint(req: OfflineToggleRequest) -> dict[str, Any]:
-        """Toggle offline only mode with deliberate confirmation and Ollama verification."""
+        """Toggle offline only mode with deliberate confirmation and Ollama auto-startup."""
         is_active = state_store.get("active_run_id") is not None
         live_settings = Settings()
+        ollama_mgr = OllamaRuntimeManager.get_instance()
 
-        # Probe Ollama readiness
-        ollama_reachable = False
+        if req.offline_only:
+            # If Ollama is not yet reachable, try auto-starting it in background and wait briefly
+            if not await ollama_mgr.is_server_reachable():
+                await ollama_mgr.ensure_running(timeout=3.0)
+
+        ollama_reachable = await ollama_mgr.is_server_reachable()
         ollama_has_model = False
-        try:
-            import httpx
-            async with httpx.AsyncClient(timeout=0.8) as client:
-                resp = await client.get(f"{live_settings.ollama_base_url}/api/tags")
-                if resp.status_code == 200:
-                    ollama_reachable = True
-                    models = resp.json().get("models", [])
-                    model_base = live_settings.ollama_model.split(":")[0].lower()
-                    ollama_has_model = any(m.get("name", "").lower().startswith(model_base) for m in models)
-        except Exception:
-            ollama_reachable = False
+        if ollama_reachable:
+            installed = await ollama_mgr.get_installed_models()
+            ollama_has_model = ollama_mgr.is_model_installed_in_list(live_settings.ollama_model, installed)
 
         state_store["offline_only"] = req.offline_only
         if req.offline_only:
@@ -544,7 +549,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "message": msg,
         }
         if req.offline_only and not ollama_reachable:
-            resp_data["warning"] = "Cannot connect to Ollama at http://localhost:11434. Run 'ollama serve' to enable local inference."
+            resp_data["warning"] = "Cannot connect to Ollama at http://localhost:11434. Please ensure Ollama is installed."
 
         return resp_data
 
@@ -621,6 +626,21 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def get_models() -> dict[str, Any]:
         """Return all supported models, availability, and active cascade preference."""
         live_settings = Settings()
+        ollama_mgr = OllamaRuntimeManager.get_instance()
+        ollama_reachable = await ollama_mgr.is_server_reachable()
+        installed = await ollama_mgr.get_installed_models() if ollama_reachable else []
+        installed_names = [str(m) for m in installed]
+
+        # Determine target model availability & exact casing
+        has_target = ollama_mgr.is_model_installed_in_list(live_settings.ollama_model, installed)
+        ollama_display_name = f"Ollama Local ({live_settings.ollama_model})"
+        ollama_active_model = live_settings.ollama_model
+        for m in installed_names:
+            if m.lower() == live_settings.ollama_model.lower() or m.lower().startswith(live_settings.ollama_model.split(":")[0].lower()):
+                ollama_display_name = f"Ollama Local ({m})"
+                ollama_active_model = m
+                break
+
         models = [
             {
                 "id": "gemini",
@@ -640,9 +660,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             },
             {
                 "id": "ollama",
-                "name": "Ollama Local (qwen2.5-coder:7b)",
-                "model": live_settings.ollama_model,
+                "name": ollama_display_name,
+                "model": ollama_active_model,
                 "configured": live_settings.is_provider_configured(ProviderName.OLLAMA),
+                "reachable": ollama_reachable,
+                "operational": ollama_reachable and has_target,
                 "cloud": False,
                 "description": "Zero-egress local inference (running at http://localhost:11434)",
             },
@@ -651,6 +673,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "models": models,
             "preferred_provider": state_store["preferred_provider"],
             "cloud_inference_allowed": live_settings.allow_cloud_inference,
+            "installed_ollama_models": installed_names,
         }
 
     @app.post("/api/models/select")

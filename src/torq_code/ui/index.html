@@ -2428,15 +2428,24 @@
         actionBtn.className = 'px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-black font-medium transition text-[11px] shadow-sm';
         actionBtn.disabled = false;
 
-        // Check if Ollama is available
+        // Check if Ollama is available or auto-startable
         const ollamaReady = appState.providers && appState.providers.ollama;
-        if (!ollamaReady) {
-          warningEl.textContent = "Warning: Cannot connect to Ollama at http://localhost:11434. Please run 'ollama serve' first.";
+        const ollamaDetails = appState.providerDetails && appState.providerDetails.ollama;
+        const exeFound = ollamaDetails && ollamaDetails.executable_found;
+
+        if (ollamaReady) {
+          warningEl.classList.add('hidden');
+          actionBtn.disabled = false;
+        } else if (exeFound) {
+          warningEl.textContent = "Ollama is starting in the background. Click Enable to activate.";
+          warningEl.classList.remove('hidden');
+          actionBtn.disabled = false;
+          actionBtn.className = 'px-3 py-1 rounded-lg bg-white hover:bg-slate-200 text-black font-medium transition text-[11px] shadow-sm';
+        } else {
+          warningEl.textContent = "Cannot locate Ollama executable. Please install Ollama from https://ollama.com.";
           warningEl.classList.remove('hidden');
           actionBtn.disabled = true;
           actionBtn.className = 'px-3 py-1 rounded-lg bg-white/20 text-text-muted cursor-not-allowed font-medium transition text-[11px]';
-        } else {
-          warningEl.classList.add('hidden');
         }
       } else {
         // When currently offline -> ask to disable
@@ -2502,7 +2511,10 @@
     async function confirmOfflineToggle() {
       const targetState = !appState.isOfflineOnly;
       const actionBtn = $('offline-confirm-action-btn');
-      if (actionBtn) actionBtn.disabled = true;
+      if (actionBtn) {
+        actionBtn.disabled = true;
+        actionBtn.textContent = targetState ? 'Starting Ollama...' : 'Updating...';
+      }
 
       try {
         const res = await fetch('/api/settings/offline', {

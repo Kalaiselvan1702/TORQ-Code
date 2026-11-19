@@ -81,16 +81,19 @@ def doctor() -> None:
     table.add_column("Configured")
     table.add_column("Status")
 
-    # Probe Ollama reachability for accurate doctor report
-    ollama_reachable = False
+    # Probe Ollama reachability & executable for accurate doctor report
+    from torq_code.providers.ollama_runtime import OllamaRuntimeManager
+    ollama_mgr = OllamaRuntimeManager.get_instance()
+    ollama_reachable = ollama_mgr.is_server_reachable_sync()
+    ollama_exe = ollama_mgr.find_ollama_executable()
     ollama_has_model = False
     ollama_models_list: list[str] = []
-    if settings.is_provider_configured(ProviderName.OLLAMA):
+
+    if ollama_reachable:
         try:
             import httpx
             resp = httpx.get(f"{settings.ollama_base_url}/api/tags", timeout=2.0)
             if resp.status_code == 200:
-                ollama_reachable = True
                 ollama_models_list = [m.get("name", "") for m in resp.json().get("models", [])]
                 model_base = settings.ollama_model.split(":")[0].lower()
                 ollama_has_model = any(m.lower().startswith(model_base) for m in ollama_models_list)
@@ -107,7 +110,10 @@ def doctor() -> None:
 
         if provider == ProviderName.OLLAMA:
             if not ollama_reachable:
-                status = "[red]offline (run: ollama serve)[/]"
+                if ollama_exe:
+                    status = "[yellow]offline (auto-starts with 'torq ui')[/]"
+                else:
+                    status = "[red]offline (not installed)[/]"
             elif not ollama_has_model:
                 status = "[yellow]model missing[/]"
             else:
@@ -145,8 +151,13 @@ def doctor() -> None:
                     f"{ICON_WARN} Ollama model '{settings.ollama_model}' not found. "
                     f"Available: {', '.join(ollama_models_list[:5])}"
                 )
+        elif ollama_exe:
+            console.print(
+                f"{ICON_WARN} Ollama not running at {settings.ollama_base_url} (Executable: {ollama_exe}). "
+                "It will auto-start in the background on 'torq ui'."
+            )
         else:
-            console.print(f"{ICON_FAIL} Cannot connect to Ollama at {settings.ollama_base_url}. Run: ollama serve")
+            console.print(f"{ICON_FAIL} Ollama not found. Install from https://ollama.com to use offline inference.")
 
     console.print()
     console.print("[bold green]Doctor check complete.[/]")
@@ -451,6 +462,14 @@ def ui(
 
     ws_path = str(Path(workspace).resolve())
     url = f"http://{host}:{port}"
+
+    # Auto-start Ollama in background if not already reachable
+    from torq_code.providers.ollama_runtime import OllamaRuntimeManager
+    ollama_mgr = OllamaRuntimeManager.get_instance()
+    if not ollama_mgr.is_server_reachable_sync():
+        if ollama_mgr.find_ollama_executable():
+            console.print("[dim]Starting local Ollama service in background...[/]")
+            ollama_mgr.start_background_process()
 
     console.print(Panel(
         f"[bold cyan]{__app_name__}[/] — Web Dashboard\n"
