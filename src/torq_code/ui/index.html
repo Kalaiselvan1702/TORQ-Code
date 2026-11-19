@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TORQ CODE — AI Coding Agent</title>
+  <title>TORQ CODE — Antigravity Agent Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
   <script>
     tailwind.config = {
@@ -18,26 +18,22 @@
         extend: {
           fontFamily: {
             sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
           },
           colors: {
-            carbon: {
-              950: '#0a0b0e',
-              900: '#0e1017',
-              850: '#13151f',
-              800: '#181b28',
-              750: '#1f2334',
-              700: '#272c42',
-              600: '#343b56',
-            },
             ag: {
-              blue: '#38bdf8',
-              sky: '#0ea5e9',
-              indigo: '#6366f1',
-              violet: '#a855f7',
+              canvas: '#090a0d',
+              sidebar: '#101115',
+              card: '#16171d',
+              cardHover: '#1c1e26',
+              border: 'rgba(255, 255, 255, 0.08)',
+              borderLight: 'rgba(255, 255, 255, 0.12)',
+              text: '#f3f4f6',
+              textMuted: '#9ca3af',
+              textDim: '#6b7280',
+              accent: '#3b82f6',
+              purple: '#a855f7',
               emerald: '#10b981',
-              amber: '#f59e0b',
-              rose: '#f43f5e',
             }
           }
         }
@@ -47,452 +43,465 @@
 
   <style>
     /* Antigravity Custom Scrollbars */
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #272c42; border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #343b56; }
+    ::-webkit-scrollbar-thumb { background: #22242c; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #323542; }
 
-    /* Canvas Ambient Lighting */
-    body {
-      background-color: #0a0b0e;
-      background-image: 
-        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56, 189, 248, 0.06), transparent 70%),
-        radial-gradient(ellipse 60% 40% at 90% 100%, rgba(168, 85, 247, 0.04), transparent 60%);
-      color: #f1f5f9;
-    }
-
-    /* Antigravity Markdown Typography */
-    .prose-ag {
+    /* Antigravity Markdown Styling */
+    .prose-antigravity {
       font-size: 0.875rem;
-      line-height: 1.68;
-      color: #cbd5e1;
+      line-height: 1.7;
+      color: #d1d5db;
     }
-    .prose-ag h1, .prose-ag h2, .prose-ag h3, .prose-ag h4 {
-      color: #f8fafc;
-      font-weight: 700;
+    .prose-antigravity h1, .prose-antigravity h2, .prose-antigravity h3 {
+      color: #f9fafb;
+      font-weight: 600;
       margin-top: 1.25rem;
       margin-bottom: 0.5rem;
       letter-spacing: -0.015em;
     }
-    .prose-ag h1 { font-size: 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.35rem; }
-    .prose-ag h2 { font-size: 1.05rem; }
-    .prose-ag h3 { font-size: 0.95rem; }
-    .prose-ag p { margin-bottom: 0.75rem; }
-    .prose-ag ul, .prose-ag ol { margin-bottom: 0.75rem; padding-left: 1.25rem; }
-    .prose-ag ul { list-style-type: disc; }
-    .prose-ag ol { list-style-type: decimal; }
-    .prose-ag li { margin-bottom: 0.25rem; }
-    .prose-ag strong { color: #f8fafc; font-weight: 600; }
-    .prose-ag blockquote {
-      border-left: 3px solid #38bdf8;
-      padding-left: 0.85rem;
-      color: #94a3b8;
-      font-style: italic;
-      margin: 0.75rem 0;
-    }
+    .prose-antigravity h1 { font-size: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.35rem; }
+    .prose-antigravity h2 { font-size: 1.05rem; }
+    .prose-antigravity h3 { font-size: 0.95rem; }
+    .prose-antigravity p { margin-bottom: 0.75rem; }
+    .prose-antigravity ul, .prose-antigravity ol { margin-bottom: 0.75rem; padding-left: 1.25rem; }
+    .prose-antigravity ul { list-style-type: disc; }
+    .prose-antigravity ol { list-style-type: decimal; }
+    .prose-antigravity li { margin-bottom: 0.25rem; }
+    .prose-antigravity strong { color: #f9fafb; font-weight: 600; }
 
-    /* Antigravity Table Styling */
-    .prose-ag table {
+    /* Antigravity Clean Borderless Table */
+    .prose-antigravity table {
       width: 100%;
-      border-collapse: separate;
-      border-spacing: 0;
+      border-collapse: collapse;
       margin: 1rem 0;
       font-size: 0.8rem;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 0.5rem;
+      background: #111217;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 8px;
       overflow: hidden;
-      background: rgba(14, 16, 23, 0.7);
     }
-    .prose-ag th {
-      background: #13151f;
-      color: #94a3b8;
-      font-weight: 600;
+    .prose-antigravity th {
+      background: #16181f;
+      color: #9ca3af;
+      font-weight: 500;
       text-transform: uppercase;
       font-size: 0.7rem;
       letter-spacing: 0.05em;
-      padding: 0.55rem 0.85rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 0.6rem 0.85rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       text-align: left;
     }
-    .prose-ag td {
-      padding: 0.55rem 0.85rem;
+    .prose-antigravity td {
+      padding: 0.6rem 0.85rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-      color: #cbd5e1;
+      color: #e5e7eb;
     }
-    .prose-ag tr:last-child td { border-bottom: none; }
-    .prose-ag tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
-    .prose-ag tr:hover td { background: rgba(56, 189, 248, 0.04); }
+    .prose-antigravity tr:last-child td { border-bottom: none; }
+    .prose-antigravity tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
-    /* Antigravity Code Containers */
-    .code-container {
+    /* Code Blocks with Clean Header */
+    .code-box {
       margin: 0.85rem 0;
-      border-radius: 0.5rem;
+      border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.08);
-      background: #090a0d;
+      background: #0d0e12;
       overflow: hidden;
     }
-    .code-header {
+    .code-box-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding: 0.35rem 0.75rem;
-      background: #12141c;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      background: #14151b;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.7rem;
-      color: #94a3b8;
+      color: #9ca3af;
     }
-    .code-copy-btn {
+    .code-box-copy {
       display: flex;
       align-items: center;
-      gap: 0.35rem;
+      gap: 0.3rem;
       background: transparent;
-      color: #94a3b8;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 0.35rem;
-      padding: 0.2rem 0.5rem;
-      font-size: 0.68rem;
+      color: #9ca3af;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 4px;
+      padding: 0.2rem 0.45rem;
+      font-size: 0.65rem;
       cursor: pointer;
       transition: all 0.15s ease;
     }
-    .code-copy-btn:hover {
-      color: #38bdf8;
-      border-color: #38bdf8;
-      background: rgba(56, 189, 248, 0.08);
+    .code-box-copy:hover {
+      color: #f3f4f6;
+      border-color: rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.05);
     }
-    .prose-ag pre {
+    .prose-antigravity pre {
       margin: 0;
       padding: 0.75rem 1rem;
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.8rem;
       line-height: 1.55;
       overflow-x: auto;
-      color: #e2e8f0;
+      color: #e5e7eb;
       background: transparent;
     }
-    .prose-ag code:not(pre code) {
+    .prose-antigravity code:not(pre code) {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.78rem;
       padding: 0.15rem 0.35rem;
-      border-radius: 0.25rem;
+      border-radius: 4px;
       background: rgba(255, 255, 255, 0.07);
-      color: #38bdf8;
-      border: 1px solid rgba(255, 255, 255, 0.05);
+      color: #93c5fd;
     }
 
     /* Antigravity Tool Step Accordion */
     details.tool-step {
       border: 1px solid rgba(255, 255, 255, 0.06);
-      background: rgba(14, 16, 23, 0.7);
-      border-radius: 0.5rem;
-      margin: 0.35rem 0;
+      background: #121318;
+      border-radius: 8px;
+      margin: 0.4rem 0;
       overflow: hidden;
-      transition: all 0.15s ease;
     }
     details.tool-step[open] {
-      border-color: rgba(56, 189, 248, 0.25);
-      background: #11141e;
+      border-color: rgba(255, 255, 255, 0.12);
+      background: #14161c;
     }
     summary.tool-summary {
       cursor: pointer;
-      padding: 0.45rem 0.75rem;
+      padding: 0.5rem 0.75rem;
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: #9ca3af;
       display: flex;
       align-items: center;
       justify-content: space-between;
       user-select: none;
     }
     summary.tool-summary:hover {
-      color: #f1f5f9;
+      color: #f3f4f6;
       background: rgba(255, 255, 255, 0.02);
-    }
-
-    /* Drag & Drop Overlay */
-    .drag-over-active {
-      border-color: #38bdf8 !important;
-      background-color: rgba(56, 189, 248, 0.06) !important;
     }
   </style>
 </head>
-<body class="bg-carbon-950 text-slate-100 flex h-screen overflow-hidden font-sans antialiased selection:bg-sky-500/20 selection:text-sky-200">
+<body class="bg-ag-canvas text-ag-text flex flex-col h-screen overflow-hidden font-sans antialiased selection:bg-blue-500/25 selection:text-blue-100">
 
-  <!-- Left Sidebar (Collapsible File Explorer & Cascade) -->
-  <aside id="sidebar" class="w-64 bg-carbon-900 border-r border-slate-800/80 flex flex-col shrink-0 z-20 transition-all duration-200 ease-in-out">
-    
-    <!-- Brand / Workspace Header -->
-    <div class="h-14 flex items-center px-4 border-b border-slate-800/80 justify-between bg-carbon-900">
-      <div class="flex items-center space-x-2.5">
-        <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center font-black text-white text-xs shadow-md shadow-sky-500/20">
-          T
-        </div>
-        <div>
-          <span class="font-extrabold tracking-tight text-white text-sm">TORQ <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-indigo-400">CODE</span></span>
-          <span class="text-[9px] text-sky-300 font-mono ml-1 px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-800">v0.1.0</span>
-        </div>
-      </div>
-      <button onclick="toggleSidebar()" title="Collapse Sidebar" class="text-slate-400 hover:text-white p-1 rounded hover:bg-carbon-800 transition">
-        <i class="fa-solid fa-angles-left text-xs"></i>
-      </button>
-    </div>
-
-    <!-- Active Workspace Pill -->
-    <div class="p-3 border-b border-slate-800/60 bg-carbon-950/40">
-      <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
-        <span>Workspace</span>
-        <span class="text-[9px] text-emerald-400 bg-emerald-950/80 border border-emerald-800/80 px-1.5 py-0.2 rounded font-mono font-bold">CONFIDENTIAL</span>
-      </div>
-      <div id="workspace-path" class="text-xs font-mono text-slate-300 truncate bg-carbon-950 p-1.5 rounded-lg border border-slate-800/80 shadow-inner" title="Workspace Root">
-        Loading...
-      </div>
-    </div>
-
-    <!-- Inference Cascade Status -->
-    <div class="p-3 border-b border-slate-800/60">
-      <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2 flex items-center justify-between">
-        <span>Inference Cascade</span>
-        <span id="latency-indicator" class="text-[9px] text-sky-400 font-mono">Ready</span>
-      </div>
-      <div class="space-y-1.5 text-xs font-mono">
-        <div class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-carbon-950/70 border border-slate-800/60">
-          <span class="flex items-center text-slate-300"><i class="fa-solid fa-cloud text-slate-500 mr-2 text-[10px]"></i>Gemini 3.8</span>
-          <span id="status-gemini" class="text-[10px] text-slate-500">checking...</span>
-        </div>
-        <div class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-carbon-950/70 border border-slate-800/60">
-          <span class="flex items-center text-slate-300"><i class="fa-solid fa-bolt text-slate-500 mr-2 text-[10px]"></i>Groq Free</span>
-          <span id="status-groq" class="text-[10px] text-slate-500">checking...</span>
-        </div>
-        <div class="flex items-center justify-between p-1.5 px-2.5 rounded-lg bg-carbon-950/70 border border-slate-800/60">
-          <span class="flex items-center text-slate-300"><i class="fa-solid fa-microchip text-emerald-400 mr-2 text-[10px]"></i>Ollama Local</span>
-          <span id="status-ollama" class="text-[10px] text-emerald-400 font-bold">Ready</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Workspace Files Section -->
-    <div class="flex-1 overflow-y-auto p-3 flex flex-col">
-      <div class="flex items-center justify-between text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
-        <span>Files</span>
-        <button onclick="fetchFiles()" title="Refresh Files" class="hover:text-sky-400 text-xs">
-          <i class="fa-solid fa-sync"></i>
-        </button>
-      </div>
-      <div id="file-list" class="space-y-1 text-xs font-mono flex-1">
-        <div class="text-slate-500 italic p-2">Loading files...</div>
-      </div>
-    </div>
-
-    <!-- Offline Toggle Footer -->
-    <div class="p-3 bg-carbon-900 border-t border-slate-800/80 flex items-center justify-between text-xs">
-      <span class="text-slate-400 flex items-center font-medium">
-        <i class="fa-solid fa-shield-halved text-sky-400 mr-1.5"></i> Offline Only
-      </span>
-      <label class="relative inline-flex items-center cursor-pointer">
-        <input type="checkbox" id="offline-toggle" class="sr-only peer">
-        <div class="w-8 h-4 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-sky-500"></div>
-      </label>
-    </div>
-  </aside>
-
-  <!-- Main Viewport -->
-  <main class="flex-1 flex flex-col bg-carbon-950 overflow-hidden relative">
-
-    <!-- Antigravity Top Header -->
-    <header class="h-14 border-b border-slate-800/80 bg-carbon-900/60 backdrop-blur-md px-6 flex items-center justify-between shrink-0 z-10">
-      
-      <!-- Left: Expand Sidebar + Workspace Badge -->
-      <div class="flex items-center space-x-3">
-        <button id="sidebar-toggle-btn" onclick="toggleSidebar()" title="Toggle Sidebar" class="hidden text-slate-400 hover:text-white p-1.5 rounded hover:bg-carbon-800 transition">
-          <i class="fa-solid fa-bars text-sm"></i>
-        </button>
-        
-        <!-- Antigravity Segmented Mode Pill -->
-        <div class="flex items-center bg-carbon-950 border border-slate-800/90 rounded-xl p-1 shadow-inner text-xs font-semibold">
-          <button id="mode-ask-btn" onclick="setMode('ask')" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
-            <i class="fa-solid fa-comment-dots text-sky-400"></i>
-            <span>Ask</span>
-          </button>
-          <button id="mode-plan-btn" onclick="setMode('plan')" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5">
-            <i class="fa-solid fa-clipboard-list text-purple-400"></i>
-            <span>Plan</span>
-          </button>
-          <button id="mode-agent-btn" onclick="setMode('agent')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5">
-            <i class="fa-solid fa-robot"></i>
-            <span>Agent</span>
-          </button>
-        </div>
-
-        <span id="mode-badge" class="hidden md:flex text-xs px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 items-center font-mono text-[11px]">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>
-          Agent Mode (Autonomous + Docker Sandbox)
+  <!-- Antigravity App Top Titlebar -->
+  <header class="h-9 bg-ag-canvas border-b border-white/[0.04] px-3 flex items-center justify-between shrink-0 select-none text-[12px] text-ag-textMuted">
+    <!-- Left Menu & Navigation Controls -->
+    <div class="flex items-center space-x-3">
+      <div class="flex items-center space-x-4 text-xs font-normal">
+        <span class="text-white font-medium flex items-center space-x-1.5">
+          <!-- Antigravity Arch Icon -->
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" class="text-white">
+            <path d="M4 20C6 11 9 5 12 5C15 5 18 11 20 20C17 14 15 11 12 11C9 11 7 14 4 20Z" fill="currentColor"/>
+          </svg>
+          <span class="tracking-tight">Antigravity</span>
         </span>
+        <span class="hover:text-white cursor-pointer transition">Workspace</span>
+        <span class="hover:text-white cursor-pointer transition">View</span>
+        <span class="hover:text-white cursor-pointer transition">Window</span>
       </div>
 
-      <!-- Right: Memory Drawer & Actions -->
-      <div class="flex items-center space-x-2 text-xs">
-        <button onclick="toggleMemoryDrawer()" class="px-3 py-1.5 rounded-lg bg-carbon-800 hover:bg-carbon-750 text-slate-200 border border-slate-700/60 transition flex items-center space-x-1.5">
-          <i class="fa-solid fa-brain text-sky-400"></i>
-          <span>Working Memory</span>
+      <div class="h-3 w-[1px] bg-white/10"></div>
+
+      <!-- Window Nav Tools -->
+      <div class="flex items-center space-x-2 text-ag-textDim">
+        <button onclick="toggleSidebar()" title="Toggle Sidebar" class="hover:text-white transition p-0.5">
+          <i class="fa-solid fa-table-columns text-[11px]"></i>
         </button>
-        <button onclick="clearChat()" title="Clear Chat Stream" class="p-2 rounded-lg bg-carbon-800 hover:bg-rose-950/60 hover:text-rose-400 text-slate-400 transition">
-          <i class="fa-solid fa-trash-can text-xs"></i>
+        <button title="Back" class="hover:text-white transition p-0.5">
+          <i class="fa-solid fa-arrow-left text-[11px]"></i>
+        </button>
+        <button title="Forward" class="hover:text-white transition p-0.5">
+          <i class="fa-solid fa-arrow-right text-[11px]"></i>
+        </button>
+        <button title="Search" class="hover:text-white transition p-0.5">
+          <i class="fa-solid fa-magnifying-glass text-[11px]"></i>
         </button>
       </div>
-    </header>
+    </div>
 
-    <!-- Centered Antigravity Chat Stream -->
-    <div id="chat-stream" class="flex-1 overflow-y-auto px-4 py-6 space-y-6">
+    <!-- Right Window Controls -->
+    <div class="flex items-center space-x-3">
+      <button onclick="toggleMemoryDrawer()" class="hover:text-white transition p-0.5" title="Working Memory & State">
+        <i class="fa-solid fa-ellipsis text-xs"></i>
+      </button>
+      <button onclick="toggleMemoryDrawer()" class="px-2.5 py-0.5 rounded-full border border-white/10 hover:border-white/20 text-slate-300 hover:text-white text-[11px] transition">
+        Open IDE
+      </button>
+      <div class="flex items-center space-x-3 text-ag-textDim ml-2 text-xs">
+        <button class="hover:text-white transition">—</button>
+        <button class="hover:text-white transition">🗖</button>
+        <button class="hover:text-white transition">✕</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Workspace Shell -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Antigravity Sidebar (Exact Match to Image 2) -->
+    <aside id="sidebar" class="w-64 bg-ag-sidebar border-r border-white/[0.05] flex flex-col shrink-0 select-none transition-all duration-200 ease-in-out">
       
-      <!-- Welcome Card -->
-      <div id="welcome-card" class="bg-carbon-900/60 p-6 rounded-2xl border border-slate-800/80 shadow-2xl max-w-3xl mx-auto my-6">
-        <div class="flex items-start space-x-4">
-          <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 text-xl shrink-0">
-            <i class="fa-solid fa-robot"></i>
+      <!-- Top: New Conversation Button -->
+      <div class="p-3 pb-2">
+        <button onclick="startNewConversation()" class="w-full py-2 px-3 rounded-xl bg-[#1c1d22] hover:bg-[#25272e] text-slate-200 hover:text-white text-xs font-medium flex items-center space-x-2 transition border border-white/[0.04]">
+          <i class="fa-solid fa-plus text-[11px] text-slate-400"></i>
+          <span>New Conversation</span>
+        </button>
+      </div>
+
+      <!-- Quick Nav Links -->
+      <div class="px-3 py-1 space-y-0.5 text-xs text-ag-textMuted">
+        <div onclick="toggleMemoryDrawer()" class="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer flex items-center space-x-2.5 transition">
+          <i class="fa-regular fa-clock text-[12px] text-ag-textDim"></i>
+          <span>Automations</span>
+        </div>
+        <div onclick="toggleMemoryDrawer()" class="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer flex items-center space-x-2.5 transition">
+          <i class="fa-solid fa-briefcase text-[12px] text-ag-textDim"></i>
+          <span>Customizations</span>
+        </div>
+      </div>
+
+      <!-- Projects Section Header -->
+      <div class="px-4 pt-4 pb-1.5 flex items-center justify-between text-[11px] font-semibold text-ag-textDim">
+        <span>Projects</span>
+        <div class="flex items-center space-x-2">
+          <button title="Filter" class="hover:text-slate-300"><i class="fa-solid fa-arrow-down-wide-short text-[10px]"></i></button>
+          <button onclick="fetchFiles()" title="Refresh" class="hover:text-slate-300"><i class="fa-solid fa-arrows-rotate text-[10px]"></i></button>
+        </div>
+      </div>
+
+      <!-- Project Tree (Folder list + Recent Conversations) -->
+      <div class="flex-1 overflow-y-auto px-2 py-1 space-y-2 text-xs">
+        
+        <!-- TORQ Active Project Folder -->
+        <div>
+          <div class="px-2.5 py-1 rounded-md text-slate-300 font-medium flex items-center space-x-2 cursor-pointer hover:bg-white/[0.03]">
+            <i class="fa-regular fa-folder text-slate-400 text-[11px]"></i>
+            <span class="tracking-tight font-semibold">TORQ</span>
           </div>
-          <div>
-            <h2 class="text-base font-bold text-white">TORQ CODE Studio</h2>
-            <p class="text-xs text-slate-400 mt-1 leading-relaxed">
-              Your autonomous, model-directed AI coding agent. Switch between read-only codebase explanations in <strong>Ask</strong>, implementation blueprints in <strong>Plan</strong>, and sandboxed code execution in <strong>Agent</strong>.
-            </p>
-            <div class="mt-4 flex flex-wrap gap-2 text-xs">
-              <button onclick="setPrompt('Explain the purpose and architecture of app.py')" class="bg-carbon-800 hover:bg-sky-950 hover:text-sky-300 hover:border-sky-700 border border-slate-700/80 px-3 py-1.5 rounded-lg text-slate-300 text-xs transition">
-                <i class="fa-solid fa-magnifying-glass mr-1.5 text-sky-400"></i> Explain app.py
-              </button>
-              <button onclick="setPrompt('Plan an implementation for a sample LLM chatbot demo using FastAPI')" class="bg-carbon-800 hover:bg-purple-950 hover:text-purple-300 hover:border-purple-700 border border-slate-700/80 px-3 py-1.5 rounded-lg text-slate-300 text-xs transition">
-                <i class="fa-solid fa-clipboard-list mr-1.5 text-purple-400"></i> Plan Chatbot
-              </button>
+          <div class="ml-4 pl-2 border-l border-white/[0.06] space-y-0.5 mt-0.5">
+            <div onclick="setPrompt('Explain the purpose and architecture of app.py')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between group transition">
+              <span class="truncate text-[11px]">Torq Code Initializer</span>
+              <span class="text-[10px] text-ag-textDim font-mono">29m</span>
+            </div>
+            <div onclick="setPrompt('plan a sample archietecture for a basic llm chatbot')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between group transition">
+              <span class="truncate text-[11px]">Plan Chatbot Fast...</span>
+              <span class="text-[10px] text-ag-textDim font-mono">1h</span>
             </div>
           </div>
         </div>
-      </div>
 
-    </div>
-
-    <!-- Antigravity Floating Input Container -->
-    <div class="px-4 pb-4 pt-1 shrink-0 bg-transparent">
-      <div class="max-w-3xl mx-auto">
-        <div id="input-container" class="bg-carbon-900 border border-slate-800/90 rounded-2xl shadow-2xl transition-all duration-150 focus-within:border-sky-500/60 p-2.5">
-          
-          <!-- Attachment Chips Area -->
-          <div id="attachment-chips" class="hidden px-2 pt-1 pb-2 flex flex-wrap gap-1.5 border-b border-slate-800/60 mb-2"></div>
-
-          <!-- Textarea & Action Bar -->
-          <div class="flex items-end space-x-2">
-            <textarea 
-              id="task-input" 
-              rows="1" 
-              placeholder="Instruct TORQ CODE to inspect, create, patch, and verify with Docker Sandbox..." 
-              class="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none max-h-36 px-2 py-1 leading-relaxed font-sans"
-            ></textarea>
-
-            <!-- Attach File Button -->
-            <button onclick="triggerFileAttachment()" title="Attach file to prompt" class="h-9 w-9 rounded-xl bg-carbon-800 hover:bg-carbon-750 text-slate-400 hover:text-sky-400 flex items-center justify-center transition shrink-0 border border-slate-700/60">
-              <i class="fa-solid fa-paperclip text-sm"></i>
-            </button>
-
-            <!-- Send Button -->
-            <button id="send-btn" onclick="submitTask()" class="h-9 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 font-semibold text-white text-xs flex items-center justify-center shadow-lg shadow-sky-900/30 transition shrink-0">
-              <span id="btn-text"><i class="fa-solid fa-paper-plane mr-1.5 text-xs"></i>Send</span>
-              <span id="btn-spinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin text-xs"></i></span>
-            </button>
+        <!-- Files Section -->
+        <div class="pt-2">
+          <div class="px-2.5 py-1 rounded-md text-ag-textDim font-medium text-[11px] uppercase tracking-wider flex items-center justify-between">
+            <span>Workspace Files</span>
+            <span id="files-counter" class="text-[10px] text-ag-textDim">0</span>
+          </div>
+          <div id="file-list" class="space-y-0.5 mt-0.5">
+            <div class="text-ag-textDim italic text-[11px] px-2.5 py-1">Loading files...</div>
           </div>
         </div>
 
-        <div class="text-[10px] text-slate-500 text-center mt-1.5">
-          Press <kbd class="px-1 py-0.5 rounded bg-carbon-800 border border-slate-700/60 font-mono">Enter</kbd> to send • <kbd class="px-1 py-0.5 rounded bg-carbon-800 border border-slate-700/60 font-mono">Shift + Enter</kbd> for new line
+      </div>
+
+      <!-- Bottom Settings Link & Provider Status -->
+      <div class="p-3 border-t border-white/[0.04] bg-ag-sidebar flex items-center justify-between text-xs text-ag-textMuted">
+        <div onclick="toggleMemoryDrawer()" class="flex items-center space-x-2 cursor-pointer hover:text-white transition">
+          <i class="fa-solid fa-gear text-ag-textDim"></i>
+          <span>Settings</span>
+        </div>
+        <div class="flex items-center space-x-1.5 font-mono text-[10px]">
+          <span id="gemini-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600" title="Gemini"></span>
+          <span id="groq-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600" title="Groq"></span>
+          <span id="ollama-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Ollama"></span>
         </div>
       </div>
-    </div>
+    </aside>
 
-  </main>
+    <!-- Main Chat Workspace (Antigravity Center Area) -->
+    <main class="flex-1 flex flex-col bg-ag-canvas overflow-hidden relative">
 
-  <!-- Working Memory & Knowledge Drawer -->
-  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-carbon-900 border-l border-slate-800/90 shadow-2xl z-40 flex flex-col">
-    <div class="p-4 border-b border-slate-800/80 flex items-center justify-between bg-carbon-850">
-      <div class="flex items-center space-x-2 text-sky-400 font-bold text-sm">
-        <i class="fa-solid fa-brain"></i>
-        <span>Working Memory & State</span>
+      <!-- Conversation Scroll Stream -->
+      <div id="chat-stream" class="flex-1 overflow-y-auto px-4 py-8 space-y-6 flex flex-col justify-between">
+        
+        <!-- Antigravity Welcome State (Exact Match to Image 2) -->
+        <div id="welcome-container" class="flex-1 flex flex-col items-center justify-center -mt-16 select-none transition-opacity duration-200">
+          <!-- Antigravity Iconic Glowing Arch/Wave SVG -->
+          <div class="mb-6 opacity-85">
+            <svg width="68" height="68" viewBox="0 0 48 48" fill="none">
+              <path d="M10 40C13 23 18 10 24 10C30 10 35 23 38 40C33 30 29 25 24 25C19 25 15 30 10 40Z" fill="url(#agArchGrad)"/>
+              <defs>
+                <linearGradient id="agArchGrad" x1="24" y1="10" x2="24" y2="40" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#E2E8F0" stop-opacity="0.95"/>
+                  <stop offset="0.6" stop-color="#94A3B8" stop-opacity="0.6"/>
+                  <stop offset="1" stop-color="#334155" stop-opacity="0.2"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+
+          <!-- Antigravity Exact Welcome Headline -->
+          <h1 class="text-2xl font-normal text-white tracking-tight text-center">
+            Welcome back, Kalaiselvan. Where should we pick up?
+          </h1>
+          <p class="text-xs text-ag-textDim mt-2 font-mono">
+            TORQ CODE • Autonomous Local Coding Agent
+          </p>
+        </div>
+
+        <!-- Rendered Messages will be appended here -->
+        <div id="messages-list" class="max-w-2xl mx-auto w-full space-y-6"></div>
+
       </div>
-      <button onclick="toggleMemoryDrawer()" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-sm"></i></button>
+
+      <!-- Signature Antigravity Floating Input Capsule (Exact Match to Image 2) -->
+      <div class="px-4 pb-6 pt-1 shrink-0 flex justify-center z-20">
+        <div class="w-full max-w-2xl">
+          
+          <div id="input-capsule" class="bg-ag-card border border-ag-border rounded-[24px] shadow-2xl p-3 px-4 transition-all duration-200 focus-within:border-white/20">
+            
+            <!-- Top Metadata Row: Workspace Context + Branch Pill -->
+            <div class="flex items-center justify-between pb-1 text-[11px] text-ag-textDim font-medium select-none">
+              <div class="flex items-center space-x-2">
+                <span class="hover:text-slate-300 cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
+                  <i class="fa-regular fa-folder text-[10px]"></i>
+                  <span id="capsule-ws-name">TORQ</span>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-ag-textDim"></i>
+                </span>
+                <span class="hover:text-slate-300 cursor-pointer flex items-center space-x-1 py-0.5 px-1.5 rounded hover:bg-white/[0.04]">
+                  <i class="fa-solid fa-code-branch text-[10px]"></i>
+                  <span>main</span>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-ag-textDim"></i>
+                </span>
+              </div>
+
+              <!-- Active Mode Indicator (Ask / Plan / Agent) -->
+              <div class="flex items-center space-x-1">
+                <button id="mode-ask-btn" onclick="setMode('ask')" class="px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition">Ask</button>
+                <button id="mode-plan-btn" onclick="setMode('plan')" class="px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition">Plan</button>
+                <button id="mode-agent-btn" onclick="setMode('agent')" class="px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition">Agent</button>
+              </div>
+            </div>
+
+            <!-- Staged File Attachment Badges -->
+            <div id="staged-attachments" class="hidden py-1.5 flex flex-wrap gap-1.5 border-b border-white/[0.06] mb-1.5"></div>
+
+            <!-- Prompt Input Textarea -->
+            <textarea 
+              id="task-input" 
+              rows="1" 
+              placeholder="Ask anything, @ to mention, / for actions" 
+              class="w-full bg-transparent text-sm text-white placeholder:text-ag-textDim focus:outline-none resize-none max-h-36 py-1.5 leading-relaxed font-sans"
+            ></textarea>
+
+            <!-- Bottom Action Row: Attach, Model Selector, Mode Pill & Sparkle Send Button -->
+            <div class="flex items-center justify-between pt-1 text-xs select-none">
+              
+              <!-- Left: Attach (+) + Model Selector Dropdown -->
+              <div class="flex items-center space-x-2 text-ag-textDim">
+                <button onclick="triggerFileAttachment()" title="Attach File" class="w-6 h-6 rounded-md hover:bg-white/[0.08] hover:text-white flex items-center justify-center transition text-sm">
+                  <i class="fa-solid fa-plus text-xs"></i>
+                </button>
+
+                <div class="flex items-center space-x-1 hover:text-slate-300 cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/[0.04] text-[11px]">
+                  <span id="active-model-name">Gemini 3.8 Flash Medium</span>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5"></i>
+                </div>
+              </div>
+
+              <!-- Right: Mode Pill + Sparkle / Submit Action Button -->
+              <div class="flex items-center space-x-2">
+                <div class="flex items-center space-x-1 text-ag-textDim hover:text-slate-300 cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/[0.04] text-[11px]">
+                  <i class="fa-solid fa-shield-halved text-[10px]"></i>
+                  <span id="active-mode-label">Turbo</span>
+                  <i class="fa-solid fa-chevron-down text-[8px] ml-0.5"></i>
+                </div>
+
+                <button title="Voice Input" class="text-ag-textDim hover:text-white px-1">
+                  <i class="fa-solid fa-microphone text-xs"></i>
+                </button>
+
+                <!-- Antigravity Signature Circular Sparkle / Send Action Button -->
+                <button id="send-btn" onclick="submitTask()" class="w-7 h-7 rounded-full bg-white hover:bg-slate-200 text-black flex items-center justify-center transition shadow-md shrink-0">
+                  <span id="btn-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/>
+                    </svg>
+                  </span>
+                  <span id="btn-spinner" class="hidden text-xs">
+                    <i class="fa-solid fa-circle-notch fa-spin"></i>
+                  </span>
+                </button>
+              </div>
+
+            </div>
+
+          </div>
+
+        </div>
+      </div>
+
+    </main>
+
+  </div>
+
+  <!-- Working Memory Drawer (Antigravity Inspector Panel) -->
+  <div id="memory-drawer" class="hidden fixed inset-y-0 right-0 w-[420px] bg-ag-sidebar border-l border-white/[0.08] shadow-2xl z-50 flex flex-col">
+    <div class="h-12 border-b border-white/[0.06] px-4 flex items-center justify-between text-xs font-semibold">
+      <div class="flex items-center space-x-2 text-white">
+        <i class="fa-solid fa-brain text-sky-400"></i>
+        <span>Working Memory</span>
+      </div>
+      <button onclick="toggleMemoryDrawer()" class="text-ag-textDim hover:text-white p-1">✕</button>
     </div>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono">
-      <!-- Active Task Goal -->
-      <div class="p-3.5 bg-carbon-950 rounded-xl border border-slate-800">
-        <div class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider mb-1">Active Task Goal</div>
-        <div id="wm-goal" class="text-slate-200 font-sans text-xs">No active task</div>
+      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
+        <div class="text-[10px] text-ag-textDim uppercase tracking-wider mb-1">Active Task Goal</div>
+        <div id="wm-goal" class="text-slate-200 font-sans">No task active</div>
       </div>
-
-      <!-- Execution Plan Checklist -->
-      <div class="p-3.5 bg-carbon-950 rounded-xl border border-slate-800">
+      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
         <div class="text-[10px] text-purple-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
           <span>Execution Checklist</span>
-          <span id="wm-steps-count" class="text-slate-400 font-normal">0</span>
+          <span id="wm-steps-count" class="text-ag-textDim">0</span>
         </div>
-        <div id="wm-steps-list" class="space-y-1.5 text-slate-300">
-          <div class="italic text-slate-500">No active plan checklist</div>
+        <div id="wm-steps-list" class="space-y-1 text-slate-300">
+          <div class="italic text-ag-textDim">No active plan steps</div>
         </div>
       </div>
-
-      <!-- Discovered Workspace Facts -->
-      <div class="p-3.5 bg-carbon-950 rounded-xl border border-slate-800">
+      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
         <div class="text-[10px] text-sky-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Discovered Workspace Facts</span>
-          <span id="wm-facts-count" class="text-slate-400 font-normal">0</span>
+          <span>Discovered Facts</span>
+          <span id="wm-facts-count" class="text-ag-textDim">0</span>
         </div>
-        <ul id="wm-facts-list" class="space-y-1.5 text-slate-300 list-disc list-inside">
-          <li class="italic text-slate-500">None discovered yet</li>
+        <ul id="wm-facts-list" class="space-y-1 text-slate-300 list-disc list-inside">
+          <li class="italic text-ag-textDim">None discovered yet</li>
         </ul>
       </div>
-
-      <!-- File Mutations -->
-      <div class="p-3.5 bg-carbon-950 rounded-xl border border-slate-800">
+      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
         <div class="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Tracked Modifications</span>
-          <span id="wm-mutations-count" class="text-slate-400 font-normal">0</span>
+          <span>File Modifications</span>
+          <span id="wm-mutations-count" class="text-ag-textDim">0</span>
         </div>
         <div id="wm-mutations-list" class="space-y-1 text-slate-300">
-          <div class="italic text-slate-500">Zero file modifications</div>
+          <div class="italic text-ag-textDim">Zero file modifications</div>
         </div>
       </div>
-
-      <!-- Sandbox Verifications -->
-      <div class="p-3.5 bg-carbon-950 rounded-xl border border-slate-800">
+      <div class="p-3 bg-ag-card rounded-xl border border-white/[0.06]">
         <div class="text-[10px] text-blue-400 font-bold uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Docker Sandbox Executions</span>
-          <span id="wm-verifications-count" class="text-slate-400 font-normal">0</span>
+          <span>Sandbox Executions</span>
+          <span id="wm-verifications-count" class="text-ag-textDim">0</span>
         </div>
         <div id="wm-verifications-list" class="space-y-1 text-slate-300">
-          <div class="italic text-slate-500">No sandbox runs yet</div>
+          <div class="italic text-ag-textDim">No sandbox runs yet</div>
         </div>
       </div>
     </div>
   </div>
-
-  <!-- File Preview Modal -->
-  <div id="file-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-    <div class="bg-carbon-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl">
-      <div class="p-4 border-b border-slate-800 flex items-center justify-between bg-carbon-850 rounded-t-2xl">
-        <div class="flex items-center space-x-2">
-          <i class="fa-regular fa-file-code text-sky-400 text-sm"></i>
-          <span id="modal-filename" class="font-mono text-xs text-white font-bold"></span>
-        </div>
-        <div class="flex items-center space-x-2">
-          <button onclick="attachCurrentModalFile()" class="px-2.5 py-1 rounded bg-sky-950 border border-sky-700 text-sky-300 text-xs font-medium transition flex items-center space-x-1">
-            <i class="fa-solid fa-paperclip text-[10px]"></i>
-            <span>Attach to Chat</span>
-          </button>
-          <button onclick="closeModal()" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark text-base"></i></button>
-        </div>
-      </div>
-      <div class="flex-1 overflow-y-auto p-4 bg-carbon-950 text-xs font-mono text-slate-300">
-        <pre id="modal-content"></pre>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast Notification -->
-  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
 
   <!-- Hidden File Input -->
   <input type="file" id="global-file-input" multiple class="hidden">
@@ -501,82 +510,62 @@
   <script>
     let activeMode = 'agent';
     let attachedFiles = [];
-    let currentModalFile = null;
 
     function $(id) { return document.getElementById(id); }
 
-    function showToast(message, type = 'info') {
-      const container = $('toast-container');
-      const toast = document.createElement('div');
-      const icons = {
-        success: 'fa-circle-check text-emerald-400',
-        error: 'fa-circle-exclamation text-rose-400',
-        info: 'fa-circle-info text-sky-400',
-      };
-      toast.className = 'pointer-events-auto bg-carbon-900 border border-slate-700/80 text-slate-200 px-3.5 py-2 rounded-xl text-xs shadow-2xl flex items-center space-x-2 transition-all transform duration-200 ease-out translate-y-2 opacity-0';
-      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i> <span>${escapeHtml(message)}</span>`;
-      container.appendChild(toast);
-      
-      requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-2', 'opacity-0');
-      });
-
-      setTimeout(() => {
-        toast.classList.add('opacity-0', 'translate-y-2');
-        setTimeout(() => toast.remove(), 300);
-      }, 2500);
-    }
-
-    function escapeHtml(text) {
-      if (!text) return '';
-      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-      return text.replace(/[&<>"']/g, m => map[m]);
-    }
-
-    // Toggle Sidebar
     function toggleSidebar() {
       const sidebar = $('sidebar');
-      const toggleBtn = $('sidebar-toggle-btn');
       sidebar.classList.toggle('-ml-64');
-      if (sidebar.classList.contains('-ml-64')) {
-        toggleBtn.classList.remove('hidden');
-      } else {
-        toggleBtn.classList.add('hidden');
-      }
     }
 
-    // Antigravity Segmented Mode Switcher
+    function toggleMemoryDrawer() {
+      const drawer = $('memory-drawer');
+      drawer.classList.toggle('hidden');
+    }
+
     function setMode(mode) {
       activeMode = mode;
       const askBtn = $('mode-ask-btn');
       const planBtn = $('mode-plan-btn');
       const agentBtn = $('mode-agent-btn');
-      const badge = $('mode-badge');
+      const label = $('active-mode-label');
       const input = $('task-input');
 
       [askBtn, planBtn, agentBtn].forEach(b => {
-        b.className = 'px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition flex items-center space-x-1.5';
+        b.className = 'px-2 py-0.5 rounded text-[11px] text-ag-textDim hover:text-white transition';
       });
 
       if (mode === 'ask') {
-        askBtn.className = 'px-3.5 py-1.5 rounded-lg bg-sky-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'hidden md:flex text-xs px-2.5 py-0.5 rounded-full bg-sky-950/80 border border-sky-800 text-sky-400 items-center font-mono text-[11px]';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse mr-1.5"></span>Ask Mode (Read-only explanations)';
-        input.placeholder = 'Ask anything about the codebase... (Read-only mode, 0 file modifications)';
+        askBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
+        label.textContent = 'Ask Mode';
+        input.placeholder = 'Ask anything about the codebase (read-only)...';
       } else if (mode === 'plan') {
-        planBtn.className = 'px-3.5 py-1.5 rounded-lg bg-purple-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'hidden md:flex text-xs px-2.5 py-0.5 rounded-full bg-purple-950/80 border border-purple-800 text-purple-400 items-center font-mono text-[11px]';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse mr-1.5"></span>Plan Mode (Roadmaps & Checklists)';
-        input.placeholder = 'Describe a feature or refactoring to plan... (Creates roadmap, no code edits)';
+        planBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
+        label.textContent = 'Plan Mode';
+        input.placeholder = 'Describe a feature or architecture to plan...';
       } else {
-        agentBtn.className = 'px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white shadow-md flex items-center space-x-1.5';
-        badge.className = 'hidden md:flex text-xs px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 items-center font-mono text-[11px]';
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>Agent Mode (Autonomous + Docker Sandbox)';
-        input.placeholder = 'Instruct TORQ CODE to inspect, create, patch, and verify with Docker Sandbox...';
+        agentBtn.className = 'px-2 py-0.5 rounded text-[11px] bg-white/[0.08] text-white font-medium transition';
+        label.textContent = 'Turbo (Agent)';
+        input.placeholder = 'Ask anything, @ to mention, / for actions';
       }
     }
 
-    // Markdown & Code Blocks with Copy Headers
+    function setPrompt(text) {
+      const input = $('task-input');
+      input.value = text;
+      input.focus();
+    }
+
+    function startNewConversation() {
+      $('messages-list').innerHTML = '';
+      $('welcome-container').classList.remove('hidden');
+      $('welcome-container').style.opacity = '1';
+      $('task-input').value = '';
+      attachedFiles = [];
+      renderAttachments();
+    }
+
+    // Markdown Parser & Copy
     function renderMarkdown(rawMarkdown) {
       if (!rawMarkdown) return '';
       let html = marked.parse(rawMarkdown);
@@ -591,11 +580,11 @@
         const codeText = codeBlock.textContent || '';
 
         const container = document.createElement('div');
-        container.className = 'code-container';
+        container.className = 'code-box';
         container.innerHTML = `
-          <div class="code-header">
-            <span class="font-bold uppercase tracking-wider text-[10px] text-sky-400">${language}</span>
-            <button class="code-copy-btn" onclick="copyCode(this)">
+          <div class="code-box-header">
+            <span class="font-bold uppercase tracking-wider text-[10px] text-slate-400">${language}</span>
+            <button class="code-box-copy" onclick="copyCode(this)">
               <i class="fa-regular fa-copy"></i>
               <span>Copy</span>
             </button>
@@ -609,62 +598,52 @@
     }
 
     async function copyCode(btn) {
-      const code = btn.closest('.code-container').querySelector('code').textContent;
+      const code = btn.closest('.code-box').querySelector('code').textContent;
       try {
         await navigator.clipboard.writeText(code);
-        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i><span class="text-emerald-400">Copied!</span>';
-        showToast('Code copied', 'success');
+        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i><span class="text-emerald-400">Copied</span>';
         setTimeout(() => {
           btn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Copy</span>';
         }, 2000);
-      } catch (err) {
-        showToast('Failed to copy', 'error');
-      }
+      } catch (err) {}
     }
 
     async function copyReply(btn) {
-      const card = btn.closest('.agent-card');
-      const prose = card.querySelector('.prose-ag');
+      const card = btn.closest('.agent-turn');
+      const prose = card.querySelector('.prose-antigravity');
       const text = prose ? prose.innerText : card.innerText;
       try {
         await navigator.clipboard.writeText(text);
-        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1"></i><span class="text-emerald-400">Copied!</span>';
-        showToast('Response copied to clipboard', 'success');
+        btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1"></i><span class="text-emerald-400">Copied</span>';
         setTimeout(() => {
           btn.innerHTML = '<i class="fa-regular fa-copy mr-1"></i> Copy';
         }, 2000);
-      } catch (err) {
-        showToast('Failed to copy', 'error');
-      }
+      } catch (err) {}
     }
 
-    // Attachment Management
+    function escapeHtml(text) {
+      if (!text) return '';
+      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+      return text.replace(/[&<>"']/g, m => map[m]);
+    }
+
+    // Attachments
     function triggerFileAttachment() {
-      const fileInput = $('global-file-input');
-      fileInput.onchange = async (e) => {
+      const input = $('global-file-input');
+      input.onchange = async (e) => {
         const files = Array.from(e.target.files);
         for (const f of files) {
           const text = await f.text();
-          addAttachment({ name: f.name, size: f.size, content: text });
+          attachedFiles.push({ name: f.name, size: f.size, content: text });
         }
-        fileInput.value = '';
+        renderAttachments();
+        input.value = '';
       };
-      fileInput.click();
+      input.click();
     }
 
-    function addAttachment(att) {
-      attachedFiles.push(att);
-      renderAttachmentChips();
-      showToast(`Attached ${att.name}`, 'info');
-    }
-
-    function removeAttachment(index) {
-      attachedFiles.splice(index, 1);
-      renderAttachmentChips();
-    }
-
-    function renderAttachmentChips() {
-      const container = $('attachment-chips');
+    function renderAttachments() {
+      const container = $('staged-attachments');
       if (attachedFiles.length === 0) {
         container.classList.add('hidden');
         container.innerHTML = '';
@@ -672,26 +651,25 @@
       }
       container.classList.remove('hidden');
       container.innerHTML = attachedFiles.map((a, i) => `
-        <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-lg bg-carbon-800 border border-slate-700 text-xs text-slate-200 font-mono">
-          <i class="fa-regular fa-file-lines text-sky-400 text-[10px]"></i>
+        <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.08] text-xs text-slate-200 font-mono">
+          <i class="fa-regular fa-file-lines text-[10px] text-slate-400"></i>
           <span>${escapeHtml(a.name)}</span>
-          <button onclick="removeAttachment(${i})" class="hover:text-rose-400 ml-1 text-slate-400">×</button>
+          <button onclick="attachedFiles.splice(${i}, 1); renderAttachments();" class="hover:text-rose-400 ml-1 text-slate-400">✕</button>
         </span>
       `).join('');
     }
 
     // Chat Message Rendering
     function appendUserMessage(text, files = []) {
-      const stream = $('chat-stream');
-      const welcome = $('welcome-card');
-      if (welcome) welcome.remove();
+      $('welcome-container').classList.add('hidden');
+      const list = $('messages-list');
 
       let filesHtml = '';
       if (files && files.length > 0) {
         filesHtml = `
           <div class="mb-2 flex flex-wrap gap-1.5">
             ${files.map(f => `
-              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-sky-950/80 border border-sky-800 text-[10px] text-sky-300 font-mono">
+              <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.06] text-[10px] text-slate-300 font-mono">
                 <i class="fa-solid fa-paperclip text-[9px]"></i>
                 <span>${escapeHtml(f.name)}</span>
               </span>
@@ -701,28 +679,26 @@
       }
 
       const div = document.createElement('div');
-      div.className = 'flex justify-end max-w-3xl mx-auto';
+      div.className = 'flex justify-end';
       div.innerHTML = `
-        <div class="bg-carbon-850 border border-slate-700/70 text-slate-100 rounded-2xl rounded-tr-none px-4 py-3 max-w-2xl text-xs shadow-lg">
-          <div class="text-[9px] text-sky-400 font-mono mb-1 uppercase font-bold tracking-wider">You</div>
+        <div class="bg-[#1c1e26] border border-white/[0.06] text-slate-100 rounded-2xl rounded-tr-none px-4 py-3 max-w-xl text-sm shadow-md leading-relaxed">
           ${filesHtml}
-          <div class="whitespace-pre-wrap leading-relaxed text-sm">${escapeHtml(text)}</div>
+          <div>${escapeHtml(text)}</div>
         </div>
       `;
-      stream.appendChild(div);
+      list.appendChild(div);
+      const stream = $('chat-stream');
       stream.scrollTop = stream.scrollHeight;
     }
 
     function appendAgentCard(response) {
-      const stream = $('chat-stream');
-      const welcome = $('welcome-card');
-      if (welcome) welcome.remove();
+      const list = $('messages-list');
 
       if (response.working_memory) {
         updateMemoryDrawer(response.working_memory);
       }
 
-      // Collapsible Antigravity Tool Steps
+      // Tool Steps Accordion (Antigravity Style)
       let toolsHtml = '';
       if (response.events) {
         const toolEvents = response.events.filter(e => e.event_type === 'tool_called');
@@ -730,17 +706,17 @@
           toolsHtml = `
             <details class="tool-step">
               <summary class="tool-summary">
-                <span class="flex items-center text-sky-400 font-semibold">
-                  <i class="fa-solid fa-terminal mr-2 text-[10px]"></i>
+                <span class="flex items-center text-slate-300 font-medium">
+                  <i class="fa-solid fa-terminal mr-2 text-[10px] text-ag-textDim"></i>
                   <span>${toolEvents.length} Tool Execution${toolEvents.length > 1 ? 's' : ''}</span>
                 </span>
-                <span class="text-[10px] text-slate-500 font-sans">Click to inspect</span>
+                <span class="text-[10px] text-ag-textDim font-sans">Details ˇ</span>
               </summary>
-              <div class="p-2.5 pt-1 space-y-1.5 border-t border-slate-800/60 bg-carbon-950/50">
+              <div class="p-2.5 pt-1 space-y-1.5 border-t border-white/[0.04] bg-[#0c0d11]">
                 ${toolEvents.map(ev => `
-                  <div class="p-2 rounded bg-carbon-900 border border-slate-800 text-[11px] font-mono">
-                    <div class="text-sky-300 font-semibold mb-0.5"><i class="fa-solid fa-chevron-right text-[9px] mr-1 text-slate-500"></i>${ev.data.tool}</div>
-                    <div class="text-slate-400 text-[10px] truncate">Args: ${JSON.stringify(ev.data.arguments)}</div>
+                  <div class="p-2 rounded bg-[#14151b] border border-white/[0.04] text-[11px] font-mono">
+                    <div class="text-slate-300 font-medium mb-0.5">${ev.data.tool}</div>
+                    <div class="text-ag-textDim text-[10px] truncate">${JSON.stringify(ev.data.arguments)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -753,22 +729,22 @@
       let changesHtml = '';
       if (response.changed_files && response.changed_files.length > 0) {
         changesHtml = `
-          <div class="mt-2.5 p-2.5 bg-emerald-950/40 border border-emerald-800/70 rounded-xl text-xs font-mono">
-            <div class="text-emerald-400 font-semibold mb-1 flex items-center">
-              <i class="fa-solid fa-file-circle-check mr-1.5 text-xs"></i> Files Modified:
+          <div class="mt-2.5 p-2.5 bg-emerald-950/20 border border-emerald-800/40 rounded-xl text-xs font-mono">
+            <div class="text-emerald-400 font-medium mb-1 flex items-center">
+              <i class="fa-solid fa-check mr-1.5 text-xs"></i> Files Modified:
             </div>
             ${response.changed_files.map(f => `<div class="text-slate-300 pl-2"> • <span class="text-white">${f.path}</span> <span class="text-emerald-400 text-[10px]">(${f.change_type})</span></div>`).join('')}
           </div>
         `;
       }
 
-      // Antigravity Plan Mode Action Card
+      // Plan Mode Action Button
       let planActionHtml = '';
       if (response.mode === 'plan') {
         planActionHtml = `
-          <div class="mt-4 pt-3 border-t border-purple-900/60 flex items-center justify-between bg-purple-950/30 -mx-4 -mb-4 p-3.5 rounded-b-2xl">
-            <div class="text-xs text-purple-200 font-medium">Ready to execute this plan in Agent Mode?</div>
-            <button onclick="executePlan()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-emerald-600 hover:from-purple-500 hover:to-emerald-500 text-white font-semibold text-xs shadow-lg shadow-purple-900/40 transition flex items-center space-x-1.5">
+          <div class="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between">
+            <span class="text-xs text-slate-400">Ready to execute plan?</span>
+            <button onclick="executePlan()" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-black font-semibold text-xs transition flex items-center space-x-1.5 shadow">
               <i class="fa-solid fa-play text-[10px]"></i>
               <span>Execute Plan in Agent Mode</span>
             </button>
@@ -776,54 +752,40 @@
         `;
       }
 
-      const modeColors = {
-        ask: 'bg-sky-950/90 text-sky-300 border-sky-800/80',
-        plan: 'bg-purple-950/90 text-purple-300 border-purple-800/80',
-        agent: 'bg-emerald-950/90 text-emerald-300 border-emerald-800/80',
-      };
-      const badgeStyle = modeColors[response.mode] || 'bg-slate-800 text-slate-300 border-slate-700';
-
-      const card = document.createElement('div');
-      card.className = 'agent-card max-w-3xl mx-auto w-full';
-      card.innerHTML = `
-        <div class="bg-carbon-900 border border-slate-800/90 text-slate-200 rounded-2xl rounded-tl-none p-4 text-xs shadow-xl w-full">
-          <!-- Card Header Bar -->
-          <div class="flex items-center justify-between border-b border-slate-800/80 pb-2 mb-3">
-            <div class="flex items-center space-x-2">
-              <span class="flex items-center text-xs font-semibold text-sky-400">
-                <i class="fa-solid fa-microchip mr-1.5"></i> TORQ CODE (${response.active_model || 'Local'})
-              </span>
-              <span class="text-[9px] font-mono px-2 py-0.5 rounded border uppercase font-bold ${badgeStyle}">
-                ${response.mode || 'agent'}
-              </span>
-            </div>
-            
-            <div class="flex items-center space-x-2">
-              <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-carbon-950 border border-slate-800 text-slate-400">${response.phase || 'completed'}</span>
-              <!-- Copy Whole Reply Button -->
-              <button onclick="copyReply(this)" title="Copy entire reply" class="text-slate-400 hover:text-sky-400 p-1 px-2 rounded hover:bg-carbon-800 transition flex items-center text-[10px] font-mono">
-                <i class="fa-regular fa-copy mr-1 text-[10px]"></i> Copy
-              </button>
-            </div>
+      const div = document.createElement('div');
+      div.className = 'agent-turn flex flex-col space-y-2';
+      div.innerHTML = `
+        <div class="flex items-center justify-between text-xs text-ag-textDim px-1">
+          <div class="flex items-center space-x-2">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" class="text-slate-400">
+              <path d="M4 20C6 11 9 5 12 5C15 5 18 11 20 20C17 14 15 11 12 11C9 11 7 14 4 20Z" fill="currentColor"/>
+            </svg>
+            <span class="font-medium text-slate-300">TORQ CODE</span>
+            <span class="text-[10px] text-ag-textDim font-mono">(${response.active_model || 'Local'})</span>
+            <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-slate-300 uppercase font-mono">${response.mode || 'agent'}</span>
           </div>
+          <button onclick="copyReply(this)" class="hover:text-white transition flex items-center space-x-1 text-[11px]">
+            <i class="fa-regular fa-copy text-[10px]"></i>
+            <span>Copy</span>
+          </button>
+        </div>
 
+        <div class="bg-ag-card border border-white/[0.06] rounded-2xl p-4 text-xs shadow-lg">
           ${toolsHtml}
           ${changesHtml}
-
-          <!-- Formatted Markdown Output -->
-          <div class="prose-ag mt-3">
+          <div class="prose-antigravity mt-2">
             ${renderMarkdown(response.final_report || 'Task complete.')}
           </div>
-
           ${planActionHtml}
         </div>
       `;
 
-      stream.appendChild(card);
+      list.appendChild(div);
+      const stream = $('chat-stream');
       stream.scrollTop = stream.scrollHeight;
     }
 
-    // Task Submission
+    // Submit Task
     async function submitTask() {
       const input = $('task-input');
       const task = input.value.trim();
@@ -833,25 +795,22 @@
       input.value = '';
       input.style.height = 'auto';
       attachedFiles = [];
-      renderAttachmentChips();
+      renderAttachments();
 
       appendUserMessage(task, currentFiles);
 
       const sendBtn = $('send-btn');
-      const btnText = $('btn-text');
+      const btnIcon = $('btn-icon');
       const btnSpinner = $('btn-spinner');
       sendBtn.disabled = true;
-      btnText.classList.add('hidden');
+      btnIcon.classList.add('hidden');
       btnSpinner.classList.remove('hidden');
-
-      const offline = $('offline-toggle').checked;
-      const startTime = performance.now();
 
       try {
         const payload = {
           task: task,
           mode: activeMode,
-          offline: offline,
+          offline: false,
           attached_files: currentFiles,
         };
 
@@ -862,29 +821,25 @@
         });
 
         const data = await res.json();
-        const latency = Math.round(performance.now() - startTime);
-        $('latency-indicator').textContent = `${latency}ms latency`;
-
         appendAgentCard(data);
         fetchFiles();
       } catch (err) {
-        console.error('Task execution error', err);
-        showToast('Execution error: ' + err.message, 'error');
+        console.error('Task error', err);
       } finally {
         sendBtn.disabled = false;
-        btnText.classList.remove('hidden');
+        btnIcon.classList.remove('hidden');
         btnSpinner.classList.add('hidden');
       }
     }
 
     function executePlan() {
       setMode('agent');
-      const stream = $('chat-stream');
-      const cards = stream.querySelectorAll('.agent-card');
+      const stream = $('messages-list');
+      const turns = stream.querySelectorAll('.agent-turn');
       let planText = '';
-      if (cards.length > 0) {
-        const lastCard = cards[cards.length - 1];
-        const prose = lastCard.querySelector('.prose-ag');
+      if (turns.length > 0) {
+        const lastTurn = turns[turns.length - 1];
+        const prose = lastTurn.querySelector('.prose-antigravity');
         if (prose) planText = prose.innerText;
       }
 
@@ -897,221 +852,105 @@
       submitTask();
     }
 
-    function setPrompt(text) {
-      const input = $('task-input');
-      input.value = text;
-      input.focus();
-    }
-
-    function clearChat() {
-      const stream = $('chat-stream');
-      stream.innerHTML = '';
-      stream.innerHTML = `
-        <div id="welcome-card" class="bg-carbon-900/60 p-6 rounded-2xl border border-slate-800/80 shadow-2xl max-w-3xl mx-auto my-6">
-          <div class="flex items-start space-x-4">
-            <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 text-xl shrink-0">
-              <i class="fa-solid fa-robot"></i>
-            </div>
-            <div>
-              <h2 class="text-base font-bold text-white">TORQ CODE Studio</h2>
-              <p class="text-xs text-slate-400 mt-1 leading-relaxed">
-                Your autonomous, model-directed AI coding agent. Switch between read-only codebase explanations in <strong>Ask</strong>, implementation blueprints in <strong>Plan</strong>, and sandboxed code execution in <strong>Agent</strong>.
-              </p>
-              <div class="mt-4 flex flex-wrap gap-2 text-xs">
-                <button onclick="setPrompt('Explain the purpose and architecture of app.py')" class="bg-carbon-800 hover:bg-sky-950 hover:text-sky-300 hover:border-sky-700 border border-slate-700/80 px-3 py-1.5 rounded-lg text-slate-300 text-xs transition">
-                  <i class="fa-solid fa-magnifying-glass mr-1.5 text-sky-400"></i> Explain app.py
-                </button>
-                <button onclick="setPrompt('Plan an implementation for a sample LLM chatbot demo using FastAPI')" class="bg-carbon-800 hover:bg-purple-950 hover:text-purple-300 hover:border-purple-700 border border-slate-700/80 px-3 py-1.5 rounded-lg text-slate-300 text-xs transition">
-                  <i class="fa-solid fa-clipboard-list mr-1.5 text-purple-400"></i> Plan Chatbot
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-      showToast('Chat cleared', 'info');
-    }
-
-    // Working Memory Drawer
-    function toggleMemoryDrawer() {
-      const drawer = $('memory-drawer');
-      drawer.classList.toggle('hidden');
-    }
-
     function updateMemoryDrawer(wm) {
       if (!wm) return;
-      $('wm-goal').textContent = wm.task_goal || 'No active task';
+      $('wm-goal').textContent = wm.task_goal || 'N/A';
       
-      // Facts
       const factsList = $('wm-facts-list');
       $('wm-facts-count').textContent = (wm.workspace_facts || []).length;
       if (wm.workspace_facts && wm.workspace_facts.length > 0) {
         factsList.innerHTML = wm.workspace_facts.map(f => `<li>${escapeHtml(f)}</li>`).join('');
-      } else {
-        factsList.innerHTML = '<li class="italic text-slate-500">None discovered yet</li>';
       }
 
-      // Steps
       const stepsList = $('wm-steps-list');
       $('wm-steps-count').textContent = (wm.plan_steps || []).length;
       if (wm.plan_steps && wm.plan_steps.length > 0) {
         stepsList.innerHTML = wm.plan_steps.map(s => {
           const isDone = s.status === 'done';
           return `<div class="flex items-center space-x-2 ${isDone ? 'text-emerald-400 line-through' : 'text-slate-300'}">
-            <i class="fa-regular ${isDone ? 'fa-square-check text-emerald-400' : 'fa-square text-slate-500'}"></i>
+            <i class="fa-regular ${isDone ? 'fa-square-check text-emerald-400' : 'fa-square text-ag-textDim'}"></i>
             <span>${escapeHtml(s.description)}</span>
           </div>`;
         }).join('');
-      } else {
-        stepsList.innerHTML = '<div class="italic text-slate-500">No active plan checklist</div>';
       }
 
-      // Mutations
       const mutList = $('wm-mutations-list');
       $('wm-mutations-count').textContent = (wm.mutations || []).length;
       if (wm.mutations && wm.mutations.length > 0) {
         mutList.innerHTML = wm.mutations.map(m => `<div class="truncate">• <span class="text-sky-400">${m.path}</span>: ${escapeHtml(m.summary)}</div>`).join('');
-      } else {
-        mutList.innerHTML = '<div class="italic text-slate-500">Zero file modifications</div>';
       }
 
-      // Verifications
       const verList = $('wm-verifications-list');
       $('wm-verifications-count').textContent = (wm.verifications || []).length;
       if (wm.verifications && wm.verifications.length > 0) {
         verList.innerHTML = wm.verifications.map(v => `<div class="truncate">• <span class="${v.passed ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}">${v.tool} [${v.passed ? 'PASS' : 'FAIL'}]</span>: ${escapeHtml(v.summary)}</div>`).join('');
-      } else {
-        verList.innerHTML = '<div class="italic text-slate-500">No sandbox runs yet</div>';
       }
     }
 
-    // Status and Files
+    // Status and Files Fetch
     async function fetchStatus() {
       try {
         const res = await fetch('/api/status');
         const data = await res.json();
-        $('workspace-path').textContent = data.workspace_root;
+        const wsName = data.workspace_root.split(/[\\/]/).pop() || 'TORQ';
+        $('capsule-ws-name').textContent = wsName;
         
-        $('status-gemini').textContent = data.providers.gemini ? 'Ready' : 'Not Set';
-        $('status-gemini').className = data.providers.gemini ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
-        
-        $('status-groq').textContent = data.providers.groq ? 'Ready' : 'Not Set';
-        $('status-groq').className = data.providers.groq ? 'text-[10px] text-emerald-400 font-bold' : 'text-[10px] text-slate-500';
-        
-        $('status-ollama').textContent = data.providers.ollama ? 'Ready' : 'Unavailable';
-      } catch (err) {
-        console.error('Failed to fetch status', err);
-      }
+        $('gemini-dot').className = data.providers.gemini ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+        $('groq-dot').className = data.providers.groq ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+        $('ollama-dot').className = data.providers.ollama ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+
+        if (data.providers.gemini) {
+          $('active-model-name').textContent = 'Gemini 3.8 Flash Medium';
+        } else if (data.providers.groq) {
+          $('active-model-name').textContent = 'Groq Free (120b)';
+        } else {
+          $('active-model-name').textContent = 'Ollama Local (7b)';
+        }
+      } catch (err) {}
     }
 
     async function fetchFiles() {
       try {
         const res = await fetch('/api/workspace');
         const data = await res.json();
+        const files = data.files || [];
+        $('files-counter').textContent = files.length;
         const container = $('file-list');
         container.innerHTML = '';
-        if (!data.files || data.files.length === 0) {
-          container.innerHTML = '<div class="text-slate-500 italic p-1">No files in workspace</div>';
+        if (files.length === 0) {
+          container.innerHTML = '<div class="text-ag-textDim italic text-[11px] px-2.5 py-1">No files</div>';
           return;
         }
 
-        data.files.forEach(f => {
+        files.forEach(f => {
           const item = document.createElement('div');
-          item.className = 'flex items-center justify-between p-1.5 px-2 rounded-lg hover:bg-carbon-800 cursor-pointer text-slate-300 transition group';
+          item.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition';
           const isDir = f.endsWith('/');
           item.innerHTML = `
-            <span class="truncate flex items-center">
-              <i class="fa-regular ${isDir ? 'fa-folder text-amber-400' : 'fa-file-code text-sky-400'} mr-2 text-[11px]"></i>
-              ${f}
+            <span class="truncate flex items-center space-x-1.5">
+              <i class="fa-regular ${isDir ? 'fa-folder text-slate-500' : 'fa-file text-slate-500'} text-[10px]"></i>
+              <span>${f}</span>
             </span>
-            ${!isDir ? `
-              <div class="hidden group-hover:flex items-center space-x-1">
-                <button onclick="quickAttachFile('${f}', event)" title="Attach file to chat" class="text-slate-400 hover:text-sky-400 p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
-              </div>
-            ` : ''}
           `;
           if (!isDir) {
-            item.onclick = () => previewFile(f);
+            item.onclick = () => setPrompt(`Explain the file ${f}`);
           }
           container.appendChild(item);
         });
-      } catch (err) {
-        console.error('Failed to fetch files', err);
-      }
+      } catch (err) {}
     }
 
-    async function previewFile(path) {
-      try {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-        const data = await res.json();
-        if (data.content !== undefined) {
-          currentModalFile = { name: path, content: data.content };
-          $('modal-filename').textContent = path;
-          $('modal-content').textContent = data.content;
-          $('file-modal').classList.remove('hidden');
-        }
-      } catch (err) {
-        showToast('Failed to preview file', 'error');
-      }
-    }
-
-    function closeModal() {
-      $('file-modal').classList.add('hidden');
-      currentModalFile = null;
-    }
-
-    function attachCurrentModalFile() {
-      if (!currentModalFile) return;
-      addAttachment(currentModalFile);
-      closeModal();
-    }
-
-    async function quickAttachFile(path, event) {
-      if (event) event.stopPropagation();
-      try {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-        const data = await res.json();
-        if (data.content !== undefined) {
-          addAttachment({ name: path, content: data.content });
-        }
-      } catch (err) {
-        showToast('Failed to attach file', 'error');
-      }
-    }
-
-    // Auto-resize textarea & keyboard shortcuts
+    // Auto-resize textarea & enter key
     const taskInput = $('task-input');
     taskInput.addEventListener('input', () => {
       taskInput.style.height = 'auto';
-      taskInput.style.height = Math.min(taskInput.scrollHeight, 144) + 'px';
+      taskInput.style.height = Math.min(taskInput.scrollHeight, 140) + 'px';
     });
 
     taskInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         submitTask();
-      }
-    });
-
-    // Drag and Drop
-    const inputContainer = $('input-container');
-    ['dragenter', 'dragover'].forEach(n => {
-      inputContainer.addEventListener(n, (e) => {
-        e.preventDefault();
-        inputContainer.classList.add('drag-over-active');
-      }, false);
-    });
-    ['dragleave', 'drop'].forEach(n => {
-      inputContainer.addEventListener(n, (e) => {
-        e.preventDefault();
-        inputContainer.classList.remove('drag-over-active');
-      }, false);
-    });
-    inputContainer.addEventListener('drop', async (e) => {
-      const files = Array.from(e.dataTransfer.files);
-      for (const f of files) {
-        const text = await f.text();
-        addAttachment({ name: f.name, size: f.size, content: text });
       }
     });
 
