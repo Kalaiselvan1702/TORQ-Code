@@ -10,6 +10,7 @@ tool sequences.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Callable, Optional
 
@@ -22,13 +23,17 @@ from torq_code.agent.action_protocol import (
     ToolCallAction,
     parse_action_from_response,
 )
+from torq_code.agent.checklist import ChecklistTask, ExecutionPlanTracker, TaskStatus, clean_markdown_text
+from torq_code.agent.checkpoint import RunCheckpoint, RunCheckpointManager
+from torq_code.agent.events import RunEventBroadcaster
 from torq_code.agent.memory import (
     CommonKnowledgeBase,
     ExecutionMode,
+    PlanStep,
     PlanStepStatus,
     WorkingMemory,
 )
-from torq_code.agent.state import EventType, RunPhase, RunState
+from torq_code.agent.state import EventType, FileChangeRecord, RunPhase, RunState
 from torq_code.config import Settings
 from torq_code.errors import (
     ActionValidationError,
@@ -49,6 +54,7 @@ from torq_code.gateway import (
 )
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.tools.registry import ToolRegistry
+from torq_code.workspace.snapshot import WorkspaceSnapshotManager
 
 logger = logging.getLogger(__name__)
 
@@ -155,70 +161,213 @@ class AgentController:
         initial_working_memory: Optional[WorkingMemory] = None,
         knowledge_base: Optional[CommonKnowledgeBase] = None,
         cancellation_token: Optional[Any] = None,
+        session_id: str = "session-1",
+        run_id: Optional[str] = None,
+        resumed_checkpoint: Optional[RunCheckpoint] = None,
     ) -> RunState:
-        """Run the model-directed task execution loop in the requested mode."""
-        # 1. Initialize Run State with Mode and Working Memory
-        state = RunState(
-            task=task,
-            workspace_root=workspace_root,
-            mode=mode,
-            max_iterations=max_iterations or self.settings.max_agent_iterations,
-            max_repair_attempts=self.settings.max_repair_attempts,
-            working_memory=initial_working_memory,
-        )
-        if state.working_memory:
-            state.working_memory.task_goal = task
-            state.working_memory.active_mode = mode
-        state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root, "mode": mode.value})
+        """Run the model-directed task execution loop with live events, checklist sync, and resumability."""
+        broadcaster = RunEventBroadcaster.get_instance()
 
-        # 2. Select System Prompt per Mode
-        if mode == ExecutionMode.ASK:
-            sys_prompt = ASK_SYSTEM_PROMPT
-        elif mode == ExecutionMode.PLAN:
-            sys_prompt = PLAN_SYSTEM_PROMPT
+        # 1. Initialize or Resume Run State and Checklist Tracker
+        if resumed_checkpoint:
+            logger.info("Resuming execution from checkpoint %s (Iteration %d)", resumed_checkpoint.checkpoint_id, resumed_checkpoint.iteration)
+            state = RunState(
+                run_id=resumed_checkpoint.run_id,
+                task=resumed_checkpoint.original_task,
+                workspace_root=workspace_root,
+                mode=resumed_checkpoint.mode,
+                max_iterations=max_iterations or resumed_checkpoint.max_iterations,
+                max_repair_attempts=self.settings.max_repair_attempts,
+                iteration=resumed_checkpoint.iteration,
+                active_provider=resumed_checkpoint.active_provider,
+                active_model=resumed_checkpoint.active_model,
+                working_memory=WorkingMemory.model_validate(resumed_checkpoint.working_memory) if resumed_checkpoint.working_memory else None,
+            )
+            state.messages = [ConversationMessage.model_validate(m) for m in resumed_checkpoint.messages]
+            state.changed_files = [FileChangeRecord.model_validate(f) for f in resumed_checkpoint.changed_files]
+            checklist_tracker = ExecutionPlanTracker(tasks=[ChecklistTask.model_validate(t) for t in resumed_checkpoint.checklist])
+
+            completed_tasks = sum(1 for t in checklist_tracker.tasks if t.status == TaskStatus.COMPLETED)
+            remaining_tasks = sum(1 for t in checklist_tracker.tasks if t.status != TaskStatus.COMPLETED)
+
+            # Announce resumption
+            broadcaster.publish_sync(
+                state.run_id,
+                "agent.resumed",
+                {
+                    "run_id": state.run_id,
+                    "completed_tasks": completed_tasks,
+                    "remaining_tasks": remaining_tasks,
+                },
+                session_id=session_id,
+            )
+
+            # Inject resume context into conversation
+            remaining_titles = [f"- {t.title}" for t in checklist_tracker.tasks if t.status != TaskStatus.COMPLETED]
+            created_list = [f.path for f in state.changed_files]
+            resume_prompt = (
+                f"[SYSTEM NOTICE: RESUMING PREVIOUS EXECUTION]\n"
+                f"You are resuming the paused implementation of: {resumed_checkpoint.original_task}\n"
+                f"Already created files: {', '.join(created_list) or 'None'}.\n"
+                f"Remaining checklist tasks:\n" + ("\n".join(remaining_titles) if remaining_titles else "None - finalize report.") + "\n\n"
+                f"Do not recreate or repeat already completed files. Proceed directly to the next incomplete task."
+            )
+            state.add_message(ConversationMessage(role=MessageRole.USER, content=resume_prompt))
+            state.set_phase(RunPhase.RESUMING)
+
         else:
-            sys_prompt = AGENT_SYSTEM_PROMPT
+            state = RunState(
+                run_id=run_id or f"run-{uuid.uuid4().hex[:8]}" if 'uuid' in dir() else (run_id or f"run-001"),
+                task=task,
+                workspace_root=workspace_root,
+                mode=mode,
+                max_iterations=max_iterations or self.settings.max_agent_iterations,
+                max_repair_attempts=self.settings.max_repair_attempts,
+                working_memory=initial_working_memory,
+            )
+            if state.working_memory:
+                state.working_memory.task_goal = task
+                state.working_memory.active_mode = mode
+            state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root, "mode": mode.value})
 
-        state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=sys_prompt))
+            # Initialize checklist tracker
+            if state.working_memory and state.working_memory.approved_plan:
+                checklist_tracker = ExecutionPlanTracker.from_plan_text(state.working_memory.approved_plan)
+            elif state.working_memory and state.working_memory.plan_steps:
+                tracker = ExecutionPlanTracker()
+                for idx, ps in enumerate(state.working_memory.plan_steps, 1):
+                    tracker.tasks.append(ChecklistTask(
+                        task_id=ps.step_id,
+                        title=clean_markdown_text(ps.description),
+                        status=TaskStatus.COMPLETED if ps.status == PlanStepStatus.DONE else TaskStatus.PENDING,
+                        order=idx,
+                    ))
+                checklist_tracker = tracker
+            else:
+                checklist_tracker = ExecutionPlanTracker.from_plan_text(task)
 
-        # 3. Add Initial Task with Knowledge Base and Working Memory Context
-        kb_block = knowledge_base.to_markdown_context() if knowledge_base else ""
-        memory_block = state.working_memory.to_markdown_context() if state.working_memory else ""
-        
-        context_parts = []
-        if kb_block:
-            context_parts.append(kb_block)
-        if memory_block:
-            context_parts.append(memory_block)
-        joined_context = "\n\n".join(context_parts)
-        if joined_context:
-            joined_context = f"\n\n{joined_context}"
+            # Select System Prompt per Mode
+            if mode == ExecutionMode.ASK:
+                sys_prompt = ASK_SYSTEM_PROMPT
+            elif mode == ExecutionMode.PLAN:
+                sys_prompt = PLAN_SYSTEM_PROMPT
+            else:
+                sys_prompt = AGENT_SYSTEM_PROMPT
 
-        initial_content = (
-            f"Task: {task}\n"
-            f"Execution Mode: {mode.value.upper()}\n"
-            f"Workspace root: {workspace_root}"
-            f"{joined_context}\n\n"
-            f"Please inspect the workspace and address the request according to {mode.value.upper()} mode guidelines."
+            state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=sys_prompt))
+
+            # Add Initial Task with Knowledge Base and Working Memory Context
+            kb_block = knowledge_base.to_markdown_context() if knowledge_base else ""
+            memory_block = state.working_memory.to_markdown_context() if state.working_memory else ""
+
+            context_parts = []
+            if kb_block:
+                context_parts.append(kb_block)
+            if memory_block:
+                context_parts.append(memory_block)
+            joined_context = "\n\n".join(context_parts)
+            if joined_context:
+                joined_context = f"\n\n{joined_context}"
+
+            initial_content = (
+                f"Task: {task}\n"
+                f"Execution Mode: {mode.value.upper()}\n"
+                f"Workspace root: {workspace_root}"
+                f"{joined_context}\n\n"
+                f"Please inspect the workspace and address the request according to {mode.value.upper()} mode guidelines."
+            )
+            state.add_message(ConversationMessage(
+                role=MessageRole.USER,
+                content=initial_content,
+            ))
+            state.set_phase(RunPhase.INSPECTING)
+
+        # 2. Setup Execution Workspace (Isolated Snapshot for AGENT Mode)
+        if mode == ExecutionMode.AGENT:
+            snapshot_dir = WorkspaceSnapshotManager.create_snapshot(state.run_id, workspace_root)
+            exec_workspace_root = str(snapshot_dir)
+            broadcaster.publish_sync(
+                state.run_id,
+                "workspace.snapshot_updated",
+                {"run_id": state.run_id, "snapshot_dir": exec_workspace_root},
+                session_id=session_id,
+            )
+        else:
+            exec_workspace_root = workspace_root
+
+        # Broadcast initial run start and checklist state
+        broadcaster.publish_sync(
+            state.run_id,
+            "agent.started",
+            {"run_id": state.run_id, "mode": mode.value, "task": task},
+            session_id=session_id,
         )
-        state.add_message(ConversationMessage(
-            role=MessageRole.USER,
-            content=initial_content,
-        ))
+        broadcaster.publish_sync(
+            state.run_id,
+            "checklist.updated",
+            {"tasks": [t.model_dump(mode="json") for t in checklist_tracker.tasks]},
+            session_id=session_id,
+        )
 
-        state.set_phase(RunPhase.INSPECTING)
-
-        # 4. Main Execution Loop
-        while state.iteration < state.max_iterations:
-            if cancellation_token and cancellation_token.is_set():
-                logger.info("Task execution cancelled before iteration %d", state.iteration)
+        def _handle_interruption(reason: str = "user_action") -> RunState:
+            """Handle pause or explicit cancellation safely."""
+            action_type = getattr(cancellation_token, "action_type", None) if cancellation_token else None
+            if action_type == "pause":
+                logger.info("Task execution paused by user.")
+                state.set_phase(RunPhase.PAUSED)
+                completed_count = sum(1 for t in checklist_tracker.tasks if t.status == TaskStatus.COMPLETED)
+                remaining_count = sum(1 for t in checklist_tracker.tasks if t.status != TaskStatus.COMPLETED)
+                state.final_report = (
+                    "TORQ CODE    Paused by you\n\n"
+                    "Execution has been paused. Your completed work, checklist\n"
+                    "and unapproved changes have been saved.\n\n"
+                    'Type "continue" to resume from the last checkpoint.'
+                )
+                state.record_event(EventType.RUN_PAUSED, {"reason": "user_paused", "iteration": state.iteration})
+                RunCheckpointManager.save_checkpoint(
+                    workspace_root=workspace_root,
+                    state=state,
+                    session_id=session_id,
+                    checklist_tracker=checklist_tracker,
+                    snapshot_id=state.run_id,
+                )
+                broadcaster.publish_sync(
+                    state.run_id,
+                    "agent.paused",
+                    {
+                        "run_id": state.run_id,
+                        "iteration": state.iteration,
+                        "completed_tasks": completed_count,
+                        "remaining_tasks": remaining_count,
+                    },
+                    session_id=session_id,
+                )
+                return state
+            else:
+                logger.info("Task execution explicitly cancelled and discarded.")
                 state.set_phase(RunPhase.CANCELLED)
                 state.final_report = "Execution stopped by you."
-                state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "iteration": state.iteration})
+                state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled_discard"})
+                WorkspaceSnapshotManager.discard_snapshot(state.run_id, workspace_root)
+                RunCheckpointManager.delete_checkpoint(workspace_root, state.run_id, session_id)
+                broadcaster.publish_sync(state.run_id, "agent.cancelled", {"run_id": state.run_id}, session_id=session_id)
+                broadcaster.publish_sync(state.run_id, "workspace.changes_discarded", {"run_id": state.run_id}, session_id=session_id)
                 return state
+
+        # 3. Main Execution Loop
+        while state.iteration < state.max_iterations:
+            if cancellation_token and cancellation_token.is_set():
+                return _handle_interruption("cancelled_before_iteration")
 
             state.iteration += 1
             logger.info("Agent iteration %d/%d (Mode: %s)", state.iteration, state.max_iterations, mode.value)
+
+            broadcaster.publish_sync(
+                state.run_id,
+                "agent.thinking",
+                {"iteration": state.iteration, "max_iterations": state.max_iterations},
+                session_id=session_id,
+            )
 
             # Build inference request with mode-restricted tool definitions
             tools_for_mode = self.get_tool_definitions_for_mode(mode)
@@ -236,23 +385,17 @@ class AgentController:
                 response = await self.gateway.complete(request)
             except asyncio.CancelledError:
                 logger.info("Inference cancelled by asyncio.")
-                state.set_phase(RunPhase.CANCELLED)
-                state.final_report = "Execution stopped by you."
-                state.record_event(EventType.RUN_CANCELLED, {"reason": "asyncio_cancelled", "iteration": state.iteration})
-                return state
+                return _handle_interruption("asyncio_cancelled")
             except Exception as e:
                 logger.error("Inference failed: %s", e)
                 state.error = str(e)
                 state.set_phase(RunPhase.FAILED)
                 state.record_event(EventType.RUN_FAILED, {"error": str(e)})
+                broadcaster.publish_sync(state.run_id, "agent.failed", {"error": str(e)}, session_id=session_id)
                 return state
 
             if cancellation_token and cancellation_token.is_set():
-                logger.info("Task execution cancelled after inference in iteration %d", state.iteration)
-                state.set_phase(RunPhase.CANCELLED)
-                state.final_report = "Execution stopped by you."
-                state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "iteration": state.iteration})
-                return state
+                return _handle_interruption("cancelled_after_inference")
 
             state.active_provider = response.provider
             state.active_model = response.model
@@ -272,7 +415,6 @@ class AgentController:
                 )
             except ActionValidationError as e:
                 logger.warning("Action validation error: %s", e)
-                # Feed validation error back as an observation
                 state.add_message(ConversationMessage(
                     role=MessageRole.USER,
                     content=f"Action validation error: {e}. Please provide a valid tool call or final response.",
@@ -285,14 +427,28 @@ class AgentController:
                 state.final_report = action.summary
                 state.record_event(EventType.RUN_COMPLETED, {"summary": action.summary})
 
-                # Automatically preserve approved plan and extract checklist items in Plan Mode
+                # In Plan Mode, extract checklist items and store in working memory
                 if mode == ExecutionMode.PLAN and state.working_memory:
                     state.working_memory.approved_plan = action.summary
-                    import re
-                    checklist_items = re.findall(r"(?:\[\s*\]|[-*]\s*\[\s*\])\s+(.+)", action.summary)
-                    for item in checklist_items[:12]:
-                        state.working_memory.add_plan_step(item)
+                    parsed_tracker = ExecutionPlanTracker.from_plan_text(action.summary)
+                    state.working_memory.plan_steps = [
+                        PlanStep(step_id=t.task_id, description=t.title) for t in parsed_tracker.tasks
+                    ]
+                    checklist_tracker = parsed_tracker
 
+                # Clean up paused checkpoint on clean completion
+                RunCheckpointManager.delete_checkpoint(workspace_root, state.run_id, session_id)
+
+                broadcaster.publish_sync(
+                    state.run_id,
+                    "agent.completed",
+                    {
+                        "run_id": state.run_id,
+                        "final_report": action.summary,
+                        "changed_files": [f.model_dump(mode="json") for f in state.changed_files],
+                    },
+                    session_id=session_id,
+                )
                 return state
 
             elif isinstance(action, ClarificationAction):
@@ -307,7 +463,6 @@ class AgentController:
                     "target": action.target,
                     "reason": action.reason,
                 })
-                # Check with approval callback
                 is_approved = False
                 if self.approval_callback:
                     is_approved = self.approval_callback(action.operation, {"target": action.target})
@@ -322,11 +477,7 @@ class AgentController:
 
             elif isinstance(action, ToolCallAction):
                 if cancellation_token and cancellation_token.is_set():
-                    logger.info("Task execution cancelled before executing tool '%s'", action.tool_name)
-                    state.set_phase(RunPhase.CANCELLED)
-                    state.final_report = "Execution stopped by you."
-                    state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled", "tool": action.tool_name})
-                    return state
+                    return _handle_interruption("cancelled_before_tool")
 
                 state.set_phase(RunPhase.ACTING)
                 call_id = action.call_id or f"call_{state.iteration}"
@@ -356,6 +507,19 @@ class AgentController:
                     ))
                     continue
 
+                # Notify checklist tracker of tool start
+                active_task = checklist_tracker.on_tool_started(action.tool_name, action.tool_arguments)
+                broadcaster.publish_sync(
+                    state.run_id,
+                    "agent.tool_started",
+                    {
+                        "tool": action.tool_name,
+                        "arguments": action.tool_arguments,
+                        "active_task": active_task.model_dump(mode="json") if active_task else None,
+                    },
+                    session_id=session_id,
+                )
+
                 # Check if approval is required
                 approved = False
                 if self.registry.requires_approval(action.tool_name):
@@ -371,20 +535,37 @@ class AgentController:
                         ))
                         continue
 
-                # Execute Tool
+                # Execute Tool on exec_workspace_root (isolated snapshot for AGENT mode)
                 try:
                     tool_result = await self.registry.execute(
                         name=action.tool_name,
                         arguments=action.tool_arguments,
-                        workspace_root=workspace_root,
+                        workspace_root=exec_workspace_root,
                         approved=approved,
                     )
                     observation = tool_result.output if tool_result.success else f"Error: {tool_result.error}"
 
-                    # Record file modifications if any
+                    # Record file modifications and emit real-time filesystem events
                     if tool_result.artifacts:
                         for artifact in tool_result.artifacts:
                             state.record_file_change(artifact, action.tool_name)
+                            broadcaster.publish_sync(
+                                state.run_id,
+                                "file.created" if action.tool_name == "create_file" else "file.updated",
+                                {
+                                    "path": artifact,
+                                    "change_type": "new" if action.tool_name == "create_file" else "modified",
+                                    "snapshot_id": state.run_id,
+                                    "status": "completed",
+                                },
+                                session_id=session_id,
+                            )
+                            broadcaster.publish_sync(
+                                state.run_id,
+                                "workspace.snapshot_updated",
+                                {"path": artifact, "snapshot_id": state.run_id},
+                                session_id=session_id,
+                            )
 
                     # Dynamic Working Memory synchronization
                     if state.working_memory:
@@ -395,24 +576,62 @@ class AgentController:
                         elif action.tool_name in {"run_pytest", "run_python_compile"}:
                             summary_msg = (tool_result.output or tool_result.error or "")[:120].strip()
                             state.working_memory.record_verification(action.tool_name, tool_result.success, summary_msg)
+                            broadcaster.publish_sync(
+                                state.run_id,
+                                "sandbox.test_completed" if tool_result.success else "sandbox.failed",
+                                {"tool": action.tool_name, "passed": tool_result.success, "summary": summary_msg},
+                                session_id=session_id,
+                            )
+
+                    # Update Checklist State with verified results
+                    updated_tasks = checklist_tracker.on_tool_completed(
+                        tool_name=action.tool_name,
+                        arguments=action.tool_arguments,
+                        success=tool_result.success,
+                        output_summary=observation,
+                        changed_files=tool_result.artifacts or [],
+                    )
+                    if updated_tasks:
+                        # Synchronize with working memory plan steps
+                        if state.working_memory:
+                            state.working_memory.plan_steps = [
+                                PlanStep(
+                                    step_id=t.task_id,
+                                    description=t.title,
+                                    status=PlanStepStatus.DONE if t.status == TaskStatus.COMPLETED else (
+                                        PlanStepStatus.FAILED if t.status == TaskStatus.FAILED else PlanStepStatus.IN_PROGRESS
+                                    ),
+                                )
+                                for t in checklist_tracker.tasks
+                            ]
+                        broadcaster.publish_sync(
+                            state.run_id,
+                            "checklist.updated",
+                            {"tasks": [t.model_dump(mode="json") for t in checklist_tracker.tasks]},
+                            session_id=session_id,
+                        )
+
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "agent.tool_completed",
+                        {
+                            "tool": action.tool_name,
+                            "success": tool_result.success,
+                            "artifacts": tool_result.artifacts,
+                        },
+                        session_id=session_id,
+                    )
 
                 except asyncio.CancelledError:
                     logger.info("Tool execution cancelled by asyncio.")
-                    state.set_phase(RunPhase.CANCELLED)
-                    state.final_report = "Execution stopped by you."
-                    state.record_event(EventType.RUN_CANCELLED, {"reason": "asyncio_cancelled", "tool": action.tool_name})
-                    return state
+                    return _handle_interruption("asyncio_cancelled_in_tool")
                 except ToolError as e:
                     observation = f"Tool Error: {e}"
                 except Exception as e:
                     observation = f"Unexpected execution error: {type(e).__name__}: {e}"
 
                 if cancellation_token and cancellation_token.is_set():
-                    logger.info("Task execution cancelled after tool '%s'", action.tool_name)
-                    state.set_phase(RunPhase.CANCELLED)
-                    state.final_report = "Execution stopped by you."
-                    state.record_event(EventType.RUN_CANCELLED, {"reason": "user_cancelled_after_tool", "tool": action.tool_name})
-                    return state
+                    return _handle_interruption("cancelled_after_tool")
 
                 state.set_phase(RunPhase.OBSERVING)
                 state.record_event(EventType.TOOL_RESULT, {
@@ -440,4 +659,14 @@ class AgentController:
         state.set_phase(RunPhase.COMPLETED)
         state.final_report = f"Reached maximum allowed iterations ({state.max_iterations})."
         state.record_event(EventType.RUN_COMPLETED, {"reason": "iteration_limit"})
+        broadcaster.publish_sync(
+            state.run_id,
+            "agent.completed",
+            {
+                "run_id": state.run_id,
+                "final_report": state.final_report,
+                "changed_files": [f.model_dump(mode="json") for f in state.changed_files],
+            },
+            session_id=session_id,
+        )
         return state

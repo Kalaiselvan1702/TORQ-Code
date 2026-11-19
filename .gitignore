@@ -44,4 +44,6 @@ htmlcov/
 # TORQ runtime artifacts
 runs/
 artifacts/
+.torq/
+SampleTest*/
 *.bak

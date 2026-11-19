@@ -11,11 +11,13 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from torq_code.agent.checkpoint import RunCheckpointManager, is_resume_intent
 from torq_code.agent.controller import AgentController
+from torq_code.agent.events import RunEventBroadcaster
 from torq_code.agent.memory import CommonKnowledgeBase, ExecutionMode, WorkingMemory
 from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import ProviderName, Settings
@@ -24,6 +26,7 @@ from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.providers.ollama_runtime import OllamaRuntimeManager
 from torq_code.tools.registry import create_default_registry
 from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
+from torq_code.workspace.snapshot import WorkspaceSnapshotManager
 
 logger = logging.getLogger(__name__)
 
@@ -568,10 +571,23 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     @app.get("/api/workspace")
     async def get_workspace_files() -> dict[str, Any]:
-        """Return file list in workspace."""
+        """Return file list in workspace with pending snapshot overlays."""
         try:
-            files = get_workspace_tree(state_store["ws_root"], max_depth=4, max_entries=200)
-            return {"files": files, "workspace_root": state_store["ws_root"]}
+            ws_root = state_store["ws_root"]
+            files = get_workspace_tree(ws_root, max_depth=4, max_entries=200)
+
+            # Check for active or paused snapshot changes
+            active_run = state_store.get("active_run_id") or state_store.get("last_paused_run_id")
+            pending_changes: list[dict[str, Any]] = []
+            if active_run and WorkspaceSnapshotManager.snapshot_exists(active_run, ws_root):
+                pending_changes = WorkspaceSnapshotManager.get_pending_changes(active_run, ws_root)
+
+            return {
+                "files": files,
+                "workspace_root": ws_root,
+                "active_run_id": active_run,
+                "pending_changes": pending_changes,
+            }
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -685,14 +701,28 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         return {"status": "selected", "preferred_provider": req.provider}
 
     @app.get("/api/file")
-    async def get_file_content(path: str = Query(..., description="Relative file path")) -> dict[str, Any]:
-        """Read a file's content safely."""
+    async def get_file_content(
+        path: str = Query(..., description="Relative file path"),
+        run_id: Optional[str] = Query(None, description="Optional run ID to inspect snapshot content"),
+    ) -> dict[str, Any]:
+        """Read a file's content safely, checking active snapshot overlay if pending."""
         try:
-            resolved = validate_workspace_access(state_store["ws_root"], path)
+            ws_root = state_store["ws_root"]
+            target_run = run_id or state_store.get("active_run_id") or state_store.get("last_paused_run_id")
+
+            # Check snapshot overlay first
+            if target_run and WorkspaceSnapshotManager.snapshot_exists(target_run, ws_root):
+                snap_content = WorkspaceSnapshotManager.get_snapshot_file_content(target_run, ws_root, path)
+                if snap_content is not None:
+                    return {"path": path, "content": snap_content, "is_pending": True, "run_id": target_run}
+
+            resolved = validate_workspace_access(ws_root, path)
             if not resolved.is_file():
                 raise HTTPException(status_code=404, detail="File not found")
             content = resolved.read_text(encoding="utf-8", errors="replace")
-            return {"path": path, "content": content}
+            return {"path": path, "content": content, "is_pending": False}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -890,8 +920,33 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             order = [pref] + [p for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA] if p != pref]
             task_settings.model_provider_order = order
 
-        run_id = req.run_id or f"run-{uuid.uuid4().hex[:8]}"
+        # Check for natural language resume intent
+        resumed_cp = None
+        run_id: Optional[str] = None
+        if is_resume_intent(req.task):
+            resumed_cp = RunCheckpointManager.get_latest_paused_checkpoint(state_store["ws_root"], req.session_id)
+            if not resumed_cp:
+                empty_resp = {
+                    "run_id": f"run-{uuid.uuid4().hex[:8]}",
+                    "session_id": req.session_id,
+                    "mode": req.mode.value,
+                    "phase": "completed",
+                    "final_report": "There is no paused task in this session to resume. Please provide a new task to execute.",
+                    "changed_files": [],
+                    "working_memory": session.get("working_memory"),
+                    "events": [],
+                    "knowledge_base_summary": {
+                        "facts_count": len(kb.global_facts),
+                        "notes_count": len(kb.architecture_notes),
+                    },
+                }
+                session["history"].append({"user": req.task, "agent": empty_resp})
+                return empty_resp
+            run_id = resumed_cp.run_id
+
+        run_id = run_id or req.run_id or f"run-{uuid.uuid4().hex[:8]}"
         cancellation_token = asyncio.Event()
+        cancellation_token.action_type = "pause"
         current_async_task = asyncio.current_task()
 
         active_runs[run_id] = {
@@ -960,21 +1015,36 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 initial_working_memory=initial_wm,
                 knowledge_base=kb,
                 cancellation_token=cancellation_token,
+                session_id=req.session_id,
+                run_id=run_id,
+                resumed_checkpoint=resumed_cp,
             )
         except asyncio.CancelledError:
-            logger.info("Task execution for run %s was cancelled by client.", run_id)
+            logger.info("Task execution for run %s was interrupted/cancelled.", run_id)
             state = RunState(
                 run_id=run_id,
                 task=full_task,
                 workspace_root=state_store["ws_root"],
                 mode=req.mode,
             )
-            state.set_phase(RunPhase.CANCELLED)
-            state.final_report = "Execution stopped by you."
-            state.record_event(EventType.RUN_CANCELLED, {"reason": "client_cancelled"})
+            state.set_phase(RunPhase.PAUSED)
+            state.final_report = (
+                "TORQ CODE    Paused by you\n\n"
+                "Execution has been paused. Your completed work, checklist\n"
+                "and unapproved changes have been saved.\n\n"
+                'Type "continue" to resume from the last checkpoint.'
+            )
+            state.record_event(EventType.RUN_PAUSED, {"reason": "client_cancelled"})
         finally:
+            current_phase = getattr(state, "phase", None)
             if run_id in active_runs:
-                active_runs[run_id]["status"] = "cancelled" if getattr(state, "phase", None) == RunPhase.CANCELLED else "completed"
+                if current_phase == RunPhase.PAUSED:
+                    active_runs[run_id]["status"] = "paused"
+                    state_store["last_paused_run_id"] = run_id
+                elif current_phase == RunPhase.CANCELLED:
+                    active_runs[run_id]["status"] = "cancelled"
+                else:
+                    active_runs[run_id]["status"] = "completed"
             if state_store.get("active_run_id") == run_id:
                 state_store["active_run_id"] = None
 
@@ -984,7 +1054,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         except Exception:
             pass
 
-        # Update session working memory and history (only if completed or has updates)
+        # Update session working memory (persists on completed and paused runs)
         if state.working_memory and state.phase != RunPhase.CANCELLED:
             session["working_memory"] = state.working_memory.model_dump()
             kb.sync_with_memory(state.working_memory)
@@ -1011,9 +1081,78 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
         return response_payload
 
+    @app.get("/api/runs/{run_id}/stream")
+    async def stream_run_events(run_id: str, sequence: int = Query(0)):
+        """Server-Sent Events endpoint streaming real-time execution events for a run."""
+        broadcaster = RunEventBroadcaster.get_instance()
+
+        async def event_generator():
+            async for ev in broadcaster.subscribe(run_id, from_sequence=sequence):
+                yield ev.to_sse()
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.get("/api/runs/{run_id}/pending")
+    async def get_run_pending_changes(run_id: str) -> dict[str, Any]:
+        """Query unapproved file mutations in the active run snapshot."""
+        ws_root = state_store["ws_root"]
+        changes = WorkspaceSnapshotManager.get_pending_changes(run_id, ws_root)
+        return {
+            "run_id": run_id,
+            "pending_changes": changes,
+            "count": len(changes),
+        }
+
+    @app.post("/api/runs/{run_id}/approve")
+    async def approve_run_changes(run_id: str) -> dict[str, Any]:
+        """Approve and commit snapshot changes to the real project workspace."""
+        ws_root = state_store["ws_root"]
+        applied = WorkspaceSnapshotManager.apply_snapshot(run_id, ws_root)
+        RunCheckpointManager.delete_checkpoint(ws_root, run_id)
+        if state_store.get("last_paused_run_id") == run_id:
+            state_store["last_paused_run_id"] = None
+
+        RunEventBroadcaster.get_instance().publish_sync(
+            run_id,
+            "workspace.changes_approved",
+            {"run_id": run_id, "applied_files": applied},
+        )
+        return {"status": "approved", "run_id": run_id, "applied_files": applied}
+
+    @app.post("/api/runs/{run_id}/discard")
+    async def discard_run_changes(run_id: str) -> dict[str, Any]:
+        """Discard unapproved snapshot changes without touching the original project."""
+        ws_root = state_store["ws_root"]
+        WorkspaceSnapshotManager.discard_snapshot(run_id, ws_root)
+        RunCheckpointManager.delete_checkpoint(ws_root, run_id)
+        if state_store.get("last_paused_run_id") == run_id:
+            state_store["last_paused_run_id"] = None
+
+        RunEventBroadcaster.get_instance().publish_sync(
+            run_id,
+            "workspace.changes_discarded",
+            {"run_id": run_id},
+        )
+        return {"status": "discarded", "run_id": run_id}
+
     @app.post("/api/runs/{run_id}/cancel")
-    async def cancel_run(run_id: str) -> dict[str, Any]:
-        """Cancel an active execution run by ID or 'active'."""
+    async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
+        """Pause or explicitly cancel & discard an active execution run."""
+        body = {}
+        try:
+            body = await request.json()
+        except Exception:
+            pass
+
+        action = body.get("action", "pause") if isinstance(body, dict) else "pause"
         target_run = None
         target_id = run_id
         if run_id == "active" or not run_id:
@@ -1031,22 +1170,32 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             target_run = active_runs.get(run_id)
 
         if not target_run:
+            if action == "cancel_discard" and run_id != "active":
+                # Handle discarded snapshot even if already paused
+                ws_root = state_store["ws_root"]
+                WorkspaceSnapshotManager.discard_snapshot(run_id, ws_root)
+                RunCheckpointManager.delete_checkpoint(ws_root, run_id)
+                if state_store.get("last_paused_run_id") == run_id:
+                    state_store["last_paused_run_id"] = None
+                return {"status": "discarded", "run_id": run_id}
             return {"status": "not_found", "message": f"Run '{run_id}' not found or already completed."}
 
-        target_run["status"] = "cancelling"
+        target_run["status"] = "cancelling" if action == "cancel_discard" else "pausing"
         token = target_run.get("cancellation_token")
         if token:
+            token.action_type = action
             token.set()
         task = target_run.get("asyncio_task")
         if task and not task.done():
             task.cancel()
 
-        return {"status": "cancelled", "run_id": target_id, "message": "Execution cancellation signaled."}
+        msg = "Execution paused and checkpoint saved." if action == "pause" else "Execution cancelled and discarded."
+        return {"status": "ok", "action": action, "run_id": target_id, "message": msg}
 
     @app.post("/api/task/cancel")
-    async def cancel_active_task() -> dict[str, Any]:
-        """Cancel the currently active task execution."""
-        return await cancel_run("active")
+    async def cancel_active_task(request: Request) -> dict[str, Any]:
+        """Cancel or pause the currently active task execution."""
+        return await cancel_run("active", request)
 
     @app.post("/api/ide/open")
     async def open_in_ide() -> dict[str, Any]:

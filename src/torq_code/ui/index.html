@@ -729,6 +729,7 @@
         <div class="flex items-center space-x-2">
           <i class="fa-regular fa-file-code text-accent-steel text-sm"></i>
           <span id="modal-filename" class="font-mono text-xs text-white font-bold"></span>
+          <span id="modal-pending-badge" class="hidden text-[10px] text-accent-amber font-mono bg-accent-amber/10 border border-accent-amber/20 px-1.5 py-0.2 rounded font-medium">Snapshot Preview — Pending Approval</span>
           <span id="modal-edit-badge" class="hidden text-[10px] text-accent-amber font-mono bg-accent-amber/10 border border-accent-amber/20 px-1.5 py-0.2 rounded">Modified</span>
         </div>
         <div class="flex items-center space-x-2">
@@ -1457,6 +1458,203 @@
       stream.scrollTop = stream.scrollHeight;
     }
 
+    // Snapshot Approval & Discard Actions
+    async function approveRunSnapshot(runId) {
+      if (!runId) return;
+      try {
+        const res = await fetch(`/api/runs/${runId}/approve`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+          await fetchFiles();
+          const bar = $(`snapshot-bar-${runId}`);
+          if (bar) {
+            bar.innerHTML = `
+              <div class="flex items-center space-x-2 text-accent-emerald text-xs font-medium">
+                <i class="fa-solid fa-check"></i>
+                <span>Changes approved and applied to workspace (${data.applied_count || 0} files).</span>
+              </div>
+            `;
+          }
+        } else {
+          alert(data.detail || 'Failed to approve snapshot');
+        }
+      } catch (err) {
+        alert('Error approving snapshot: ' + err.message);
+      }
+    }
+
+    async function discardRunSnapshot(runId) {
+      if (!runId) return;
+      if (!confirm('Are you sure you want to discard all unapproved changes in this sandbox snapshot?')) return;
+      try {
+        const res = await fetch(`/api/runs/${runId}/discard`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+          await fetchFiles();
+          const bar = $(`snapshot-bar-${runId}`);
+          if (bar) {
+            bar.innerHTML = `
+              <div class="flex items-center space-x-2 text-text-muted text-xs font-medium">
+                <i class="fa-solid fa-trash-can"></i>
+                <span>Snapshot changes discarded.</span>
+              </div>
+            `;
+          }
+          const pausedCard = $(`paused-card-${runId}`);
+          if (pausedCard) {
+            pausedCard.remove();
+          }
+        } else {
+          alert(data.detail || 'Failed to discard snapshot');
+        }
+      } catch (err) {
+        alert('Error discarding snapshot: ' + err.message);
+      }
+    }
+
+    function appendPausedCard(runInfo) {
+      const runId = runInfo.run_id || 'active';
+      const existing = $(`paused-card-${runId}`);
+      if (existing) return; // Strictly prevent duplicate cards
+
+      const list = $('messages-list');
+      const div = document.createElement('div');
+      div.id = `paused-card-${runId}`;
+      div.className = 'agent-turn flex flex-col space-y-2';
+      div.innerHTML = `
+        <div class="bg-surface-card border border-white/[0.08] rounded-2xl p-4 text-xs shadow-lg space-y-3">
+          <div class="flex items-center space-x-2 text-text-muted font-medium">
+            <span class="w-2 h-2 rounded-full bg-accent-amber"></span>
+            <span class="text-text-primary font-bold">TORQ CODE</span>
+            <span class="text-[10px] text-accent-amber font-mono" title="Stopped by you">Paused by you</span>
+            <span class="hidden">Stopped by you</span>
+          </div>
+          <p class="text-text-secondary leading-relaxed">
+            Execution has been paused. Your completed work, checklist and unapproved changes have been saved.
+          </p>
+          <div class="text-text-muted text-[11px] font-mono">
+            Type <span class="text-white font-semibold">"continue"</span> to resume from the last checkpoint.
+          </div>
+          <div class="pt-2 border-t border-white/[0.06] flex items-center space-x-2">
+            <button onclick="resumePausedRun('${runId}')" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-black font-semibold text-xs transition flex items-center space-x-1.5 shadow">
+              <i class="fa-solid fa-play text-[10px]"></i>
+              <span>Continue Implementation</span>
+            </button>
+            <button onclick="discardRunSnapshot('${runId}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-rose-500/20 hover:text-rose-400 text-text-secondary text-xs transition flex items-center space-x-1.5">
+              <i class="fa-solid fa-trash-can text-[10px]"></i>
+              <span>Cancel & Discard</span>
+            </button>
+          </div>
+        </div>
+      `;
+      list.appendChild(div);
+      const stream = $('chat-stream');
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function resumePausedRun(runId) {
+      const input = $('task-input');
+      input.value = 'continue';
+      submitTask();
+    }
+
+    function appendCancelledCard(data) {
+      const list = $('messages-list');
+      const div = document.createElement('div');
+      div.className = 'agent-turn flex flex-col space-y-2';
+      div.innerHTML = `
+        <div class="bg-surface-card border border-white/[0.08] rounded-2xl p-4 text-xs shadow-lg space-y-2">
+          <div class="flex items-center space-x-2 text-text-muted font-medium">
+            <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span class="text-text-primary">TORQ CODE</span>
+            <span class="text-[10px] text-text-muted font-mono">Cancelled</span>
+          </div>
+          <p class="text-text-secondary leading-relaxed">Execution was cancelled. Any unapproved changes in isolated sandbox snapshots have been discarded.</p>
+        </div>
+      `;
+      list.appendChild(div);
+      const stream = $('chat-stream');
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    // SSE Event Streaming
+    appState.activeEventSource = null;
+
+    function startRunEventStream(runId) {
+      if (appState.activeEventSource) {
+        try { appState.activeEventSource.close(); } catch (e) {}
+      }
+      const es = new EventSource(`/api/runs/${runId}/stream`);
+      appState.activeEventSource = es;
+
+      es.onmessage = (event) => {
+        try {
+          const ev = JSON.parse(event.data);
+          handleLiveRunEvent(ev);
+        } catch (err) {}
+      };
+
+      es.onerror = () => {
+        // Handled cleanly when task ends or closes
+      };
+    }
+
+    function handleLiveRunEvent(ev) {
+      if (!ev || !ev.event_type) return;
+
+      if (ev.event_type === 'agent.thinking') {
+        const statusEl = $('progress-status-text');
+        if (statusEl && ev.data && ev.data.thought) {
+          statusEl.textContent = ev.data.thought.slice(0, 90) + '...';
+        }
+      } else if (ev.event_type === 'agent.tool_started') {
+        const statusEl = $('progress-status-text');
+        if (statusEl && ev.data) {
+          statusEl.textContent = `Running ${ev.data.tool}...`;
+        }
+      } else if (ev.event_type === 'file.created' || ev.event_type === 'file.updated') {
+        const filePath = ev.data.path;
+        if (filePath) {
+          if (!appState.files.includes(filePath)) {
+            appState.files.push(filePath);
+            appState.files.sort();
+          }
+          if (!appState.pendingChanges) appState.pendingChanges = {};
+          appState.pendingChanges[filePath] = ev.event_type === 'file.created' ? 'new' : 'modified';
+          
+          // Auto-expand directory containing the file
+          const parts = filePath.split('/');
+          for (let i = 1; i < parts.length; i++) {
+            const parent = parts.slice(0, i).join('/');
+            appState.expandedFolders.delete(`collapse:${parent}`);
+          }
+
+          const counter = $('files-counter');
+          if (counter) counter.textContent = appState.files.length;
+          renderFileTree(appState.files);
+        }
+      } else if (ev.event_type === 'checklist.updated') {
+        if (ev.data && ev.data.tasks) {
+          appState.activeChecklist = ev.data.tasks;
+          updateMemoryDrawer({
+            task_goal: $('wm-goal').textContent,
+            plan_steps: ev.data.tasks.map(t => ({
+              description: t.title,
+              status: t.status,
+            })),
+            workspace_facts: [],
+            mutations: [],
+            verifications: [],
+          });
+        }
+      } else if (ev.event_type === 'agent.completed' || ev.event_type === 'agent.paused') {
+        if (appState.activeEventSource) {
+          appState.activeEventSource.close();
+          appState.activeEventSource = null;
+        }
+      }
+    }
+
     function appendAgentCard(response) {
       const list = $('messages-list');
 
@@ -1504,6 +1702,31 @@
         `;
       }
 
+      // Snapshot Review & Approval Bar
+      let approvalBarHtml = '';
+      if (response.has_pending_snapshot || (response.mode === 'agent' && response.changed_files && response.changed_files.length > 0)) {
+        const count = (response.changed_files || []).length;
+        approvalBarHtml = `
+          <div id="snapshot-bar-${response.run_id}" class="mt-3 p-3 bg-surface-elevated/80 border border-white/[0.08] rounded-xl flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2 h-2 rounded-full bg-accent-amber animate-pulse"></span>
+              <span class="text-xs text-text-primary font-medium">Isolated Sandbox Changes</span>
+              <span class="text-[11px] text-text-muted">(${count} pending files)</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="approveRunSnapshot('${response.run_id}')" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs transition flex items-center space-x-1.5 shadow">
+                <i class="fa-solid fa-check text-[10px]"></i>
+                <span>Approve & Apply</span>
+              </button>
+              <button onclick="discardRunSnapshot('${response.run_id}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-rose-500/20 hover:text-rose-400 text-text-secondary text-xs transition flex items-center space-x-1.5">
+                <i class="fa-solid fa-trash-can text-[10px]"></i>
+                <span>Discard</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
       // Plan Action Card
       let planActionHtml = '';
       if (response.mode === 'plan') {
@@ -1542,6 +1765,7 @@
           <div class="prose-torq mt-2">
             ${renderMarkdown(response.final_report || 'Task complete.')}
           </div>
+          ${approvalBarHtml}
           ${planActionHtml}
         </div>
       `;
@@ -1639,9 +1863,17 @@
 
       const sendBtn = $('send-btn');
       if (sendBtn) {
-        sendBtn.title = 'Stopping execution...';
+        sendBtn.title = 'Pausing execution...';
         $('btn-icon').classList.add('hidden');
         $('btn-spinner').classList.remove('hidden');
+      }
+
+      const runId = appState.activeRunId;
+
+      // Close SSE connection
+      if (appState.activeEventSource) {
+        try { appState.activeEventSource.close(); } catch (e) {}
+        appState.activeEventSource = null;
       }
 
       // Abort client request
@@ -1651,19 +1883,22 @@
         } catch (e) {}
       }
 
-      // Signal backend cancellation
+      // Signal backend pause
       try {
-        const runId = appState.activeRunId || 'active';
-        await fetch(`/api/runs/${runId}/cancel`, { method: 'POST' });
-      } catch (err) {
-        try {
-          await fetch('/api/task/cancel', { method: 'POST' });
-        } catch (e) {}
-      }
+        if (runId) {
+          await fetch(`/api/runs/${runId}/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'pause' })
+          });
+        }
+      } catch (err) {}
 
-      // Hide progress card and render stopped notice
+      // Hide progress card and render single authoritative paused card
       $('in-progress-card').classList.add('hidden');
-      appendStoppedCard();
+      if (runId) {
+        appendPausedCard({ run_id: runId });
+      }
 
       appState.isExecuting = false;
       appState.isStopping = false;
@@ -1676,22 +1911,7 @@
     }
 
     function appendStoppedCard() {
-      const list = $('messages-list');
-      const div = document.createElement('div');
-      div.className = 'agent-turn flex flex-col space-y-2';
-      div.innerHTML = `
-        <div class="bg-surface-card border border-white/[0.08] rounded-2xl p-4 text-xs shadow-lg space-y-2">
-          <div class="flex items-center space-x-2 text-text-muted font-medium">
-            <span class="w-2 h-2 rounded-full bg-slate-500"></span>
-            <span class="text-text-primary">TORQ CODE</span>
-            <span class="text-[10px] text-accent-steel font-mono">Stopped by you</span>
-          </div>
-          <p class="text-text-secondary leading-relaxed">Execution was stopped. Any unapproved changes in isolated sandbox snapshots have been discarded.</p>
-        </div>
-      `;
-      list.appendChild(div);
-      const stream = $('chat-stream');
-      stream.scrollTop = stream.scrollHeight;
+      appendPausedCard({ run_id: appState.activeRunId || 'active' });
     }
 
     // Task Submission
@@ -1710,25 +1930,31 @@
 
       appendUserMessage(task, currentFiles);
 
-      // Set In-Progress State
+      // Generate run_id
+      const runId = 'run-' + Math.random().toString(36).substring(2, 10);
       appState.isExecuting = true;
       appState.isStopping = false;
-      appState.activeRunId = 'run-' + Math.random().toString(36).substring(2, 10);
+      appState.activeRunId = runId;
       appState.activeAbortController = new AbortController();
 
       updateSendButtonState();
 
       const progressCard = $('in-progress-card');
       $('progress-mode-label').textContent = `${appState.activeMode.toUpperCase()} Mode`;
+      const statusText = $('progress-status-text');
+      if (statusText) statusText.textContent = 'Initializing agent and analyzing workspace...';
       progressCard.classList.remove('hidden');
       const stream = $('chat-stream');
       stream.scrollTop = stream.scrollHeight;
+
+      // Start live SSE streaming
+      startRunEventStream(runId);
 
       const offline = !!appState.isOfflineOnly;
 
       try {
         const payload = {
-          run_id: appState.activeRunId,
+          run_id: runId,
           session_id: appState.activeSessionId,
           task: task,
           mode: appState.activeMode,
@@ -1750,8 +1976,10 @@
 
         const data = await res.json();
         progressCard.classList.add('hidden');
-        if (data.phase === 'cancelled') {
-          appendStoppedCard();
+        if (data.phase === 'paused') {
+          appendPausedCard(data);
+        } else if (data.phase === 'cancelled') {
+          appendCancelledCard(data);
         } else {
           appendAgentCard(data);
         }
@@ -1760,11 +1988,15 @@
       } catch (err) {
         progressCard.classList.add('hidden');
         if (err.name === 'AbortError') {
-          // Cancellation was already handled by stopExecution()
+          // Handled cleanly by stopExecution() without duplicate card
         } else {
           appendErrorCard(err.message, task);
         }
       } finally {
+        if (appState.activeEventSource) {
+          try { appState.activeEventSource.close(); } catch (e) {}
+          appState.activeEventSource = null;
+        }
         appState.isExecuting = false;
         appState.isStopping = false;
         appState.activeAbortController = null;
@@ -1793,6 +2025,15 @@
       submitTask();
     }
 
+    function cleanChecklistTitle(text) {
+      if (!text) return '';
+      return text
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/\*(.*?)\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .trim();
+    }
+
     // Working Memory & Knowledge Base
     function updateMemoryDrawer(wm) {
       if (!wm) return;
@@ -1810,14 +2051,31 @@
       $('wm-steps-count').textContent = (wm.plan_steps || []).length;
       if (wm.plan_steps && wm.plan_steps.length > 0) {
         stepsList.innerHTML = wm.plan_steps.map(s => {
-          const isDone = s.status === 'done';
-          return `<div class="flex items-center space-x-2 ${isDone ? 'text-accent-emerald line-through' : 'text-text-primary'}">
-            <i class="fa-regular ${isDone ? 'fa-square-check text-accent-emerald' : 'fa-square text-text-muted'}"></i>
-            <span>${escapeHtml(s.description)}</span>
+          const isDone = s.status === 'completed' || s.status === 'done';
+          const isInProgress = s.status === 'in_progress';
+          const isFailed = s.status === 'failed';
+          
+          let iconHtml = '<i class="fa-regular fa-square text-text-muted text-[10px]"></i>';
+          let textClass = 'text-text-secondary';
+          if (isDone) {
+            iconHtml = '<i class="fa-solid fa-square-check text-accent-emerald text-[10px]"></i>';
+            textClass = 'text-text-muted line-through';
+          } else if (isInProgress) {
+            iconHtml = '<i class="fa-solid fa-circle-notch fa-spin text-accent-amber text-[10px]"></i>';
+            textClass = 'text-text-primary font-medium';
+          } else if (isFailed) {
+            iconHtml = '<i class="fa-solid fa-square-xmark text-accent-rose text-[10px]"></i>';
+            textClass = 'text-accent-rose font-medium';
+          }
+
+          const cleanDesc = cleanChecklistTitle(s.description || s.title || '');
+          return `<div class="flex items-start space-x-2 py-0.5 text-xs ${textClass}">
+            <span class="mt-0.5 shrink-0">${iconHtml}</span>
+            <span class="leading-tight">${escapeHtml(cleanDesc)}</span>
           </div>`;
         }).join('');
       } else {
-        stepsList.innerHTML = '<div class="italic text-text-muted">No active plan steps</div>';
+        stepsList.innerHTML = '<div class="italic text-text-muted text-xs">No active plan steps</div>';
       }
 
       const mutList = $('wm-mutations-list');
@@ -1945,6 +2203,10 @@
         }
         const data = await res.json();
         appState.files = data.files || [];
+        appState.pendingChanges = (data.pending_changes || []).reduce((acc, curr) => {
+          acc[curr.path] = curr.change_type;
+          return acc;
+        }, {});
         const counter = $('files-counter');
         if (counter) counter.textContent = appState.files.length;
         renderFileTree(appState.files);
@@ -2017,6 +2279,14 @@
 
         const isCollapsed = isDir && appState.expandedFolders.has(`collapse:${cleanPath}`);
 
+        const changeType = (!isDir && appState.pendingChanges && appState.pendingChanges[f]) || null;
+        let badgeHtml = '';
+        if (changeType === 'new') {
+          badgeHtml = '<span class="ml-1.5 px-1 py-0.2 rounded text-[9px] font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">NEW</span>';
+        } else if (changeType === 'modified') {
+          badgeHtml = '<span class="ml-1.5 px-1 py-0.2 rounded text-[9px] font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">MOD</span>';
+        }
+
         const item = document.createElement('div');
         item.className = 'group py-1 px-1.5 rounded-md hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition select-none';
         item.style.paddingLeft = paddingLeft;
@@ -2026,6 +2296,7 @@
             ${isDir ? `<i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px] text-text-muted w-2.5"></i>` : '<span class="w-2.5"></span>'}
             <i class="${iconClass} text-[10px]"></i>
             <span class="truncate text-text-secondary group-hover:text-white font-sans">${escapeHtml(name)}${isDir ? '/' : ''}</span>
+            ${badgeHtml}
           </div>
           <div class="hidden group-hover:flex items-center space-x-1 shrink-0 text-text-muted">
             ${!isDir ? `
@@ -2059,13 +2330,22 @@
     async function previewFile(path, event) {
       if (event) event.stopPropagation();
       try {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
+        const runIdParam = appState.activeRunId ? `&run_id=${encodeURIComponent(appState.activeRunId)}` : '';
+        const res = await fetch(`/api/file?path=${encodeURIComponent(path)}${runIdParam}`);
         const data = await res.json();
         if (data.content !== undefined) {
-          appState.currentModalFile = { name: path, path: path, content: data.content };
+          appState.currentModalFile = { name: path, path: path, content: data.content, is_pending: !!data.is_pending };
           $('modal-filename').textContent = path;
           $('modal-content-editor').value = data.content;
           $('modal-edit-badge').classList.add('hidden');
+          const pendingBadge = $('modal-pending-badge');
+          if (pendingBadge) {
+            if (data.is_pending) {
+              pendingBadge.classList.remove('hidden');
+            } else {
+              pendingBadge.classList.add('hidden');
+            }
+          }
           $('file-modal').classList.remove('hidden');
         }
       } catch (err) {}
