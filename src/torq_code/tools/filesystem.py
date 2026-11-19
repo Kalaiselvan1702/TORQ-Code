@@ -259,3 +259,131 @@ class SearchInFilesTool(ToolHandler):
 
         except Exception as e:
             return ToolResult(success=False, output="", error=str(e))
+
+
+class SearchFilesTool(ToolHandler):
+    """Tool to search for files by name/glob pattern in the workspace."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="search_files",
+            description="Find files in the workspace matching a name or glob pattern (e.g. '*.py', 'test_*', 'config').",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "pattern": {
+                        "type": "string",
+                        "description": "Filename pattern or glob to search for.",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Relative directory path to search within. Defaults to root.",
+                        "default": ".",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum number of files to return.",
+                        "default": 50,
+                    },
+                },
+                "required": ["pattern"],
+            },
+            permission=PermissionCategory.READ_ONLY,
+            requires_approval=False,
+            is_safe_to_retry=True,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        import fnmatch
+        from torq_code.workspace import is_excluded_dir, is_secret_path
+
+        pattern = arguments.get("pattern", "")
+        rel_path = arguments.get("path", ".")
+        max_results = arguments.get("max_results", 50)
+
+        if not pattern:
+            return ToolResult(success=False, output="", error="pattern is required")
+
+        try:
+            if rel_path != ".":
+                search_root = validate_workspace_access(workspace_root, rel_path)
+            else:
+                search_root = Path(workspace_root)
+
+            matches: list[str] = []
+            pattern_lower = pattern.lower()
+            use_glob = "*" in pattern or "?" in pattern or "[" in pattern
+
+            for root_dir, dirs, files in os.walk(search_root):
+                dirs[:] = [d for d in dirs if not is_excluded_dir(d)]
+
+                for filename in files:
+                    filepath = Path(root_dir) / filename
+                    if is_secret_path(filepath):
+                        continue
+
+                    matched = False
+                    if use_glob:
+                        matched = fnmatch.fnmatch(filename.lower(), pattern_lower)
+                    else:
+                        matched = pattern_lower in filename.lower()
+
+                    if matched:
+                        rel = filepath.relative_to(workspace_root)
+                        matches.append(str(rel).replace("\\", "/"))
+                        if len(matches) >= max_results:
+                            break
+
+                if len(matches) >= max_results:
+                    break
+
+            if not matches:
+                output = f"No files matched pattern '{pattern}'."
+            else:
+                output = f"Found {len(matches)} matching file(s):\n" + "\n".join(matches)
+
+            return ToolResult(success=True, output=output)
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))
+
+
+class SearchCodeTool(ToolHandler):
+    """Alias for search_in_files for direct semantic and code pattern searching."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="search_code",
+            description="Search for code snippets, function names, classes, or text across source files in the workspace.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "pattern": {
+                        "type": "string",
+                        "description": "The code text or keyword to search for.",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Relative directory path to search within.",
+                        "default": ".",
+                    },
+                    "file_pattern": {
+                        "type": "string",
+                        "description": "File glob filter (e.g., '*.py', '*.js').",
+                        "default": "*",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum number of matching lines to return.",
+                        "default": 50,
+                    },
+                },
+                "required": ["pattern"],
+            },
+            permission=PermissionCategory.READ_ONLY,
+            requires_approval=False,
+            is_safe_to_retry=True,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        search_tool = SearchInFilesTool()
+        return await search_tool.execute(arguments, workspace_root=workspace_root)

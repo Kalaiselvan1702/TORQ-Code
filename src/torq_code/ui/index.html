@@ -201,16 +201,22 @@
 </head>
 <body class="bg-canvas text-text-primary flex flex-col h-screen overflow-hidden font-sans antialiased selection:bg-slate-700/40 selection:text-white">
 
-  <!-- Top Minimal Application Chrome (Antigravity Style) -->
-  <header class="h-10 bg-canvas border-b border-white/[0.04] px-3.5 flex items-center justify-between shrink-0 select-none text-xs text-text-muted z-30">
-    <!-- Left: Antigravity/TORQ Navigation Bar -->
-    <div class="flex items-center space-x-2.5">
-      <!-- Minimalist Brandmark -->
-      <div onclick="startNewSession()" class="cursor-pointer hover:opacity-80 transition flex items-center pr-0.5" title="TORQ CODE Home">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#9BB8D5" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M12 6V18M6 9.5L18 14.5" stroke="#F4F4F5" stroke-width="2" stroke-linecap="round"/>
-        </svg>
+  <!-- Top Minimal Application Chrome (Exclusive TORQ CODE Brand) -->
+  <header class="h-11 bg-canvas border-b border-white/[0.05] px-3.5 flex items-center justify-between shrink-0 select-none text-xs text-text-muted z-30">
+    <!-- Left Area: Brandmark + Sidebar Toggle + Workspace Context -->
+    <div class="flex items-center space-x-3">
+      <!-- Minimal Geometric TORQ Monogram -->
+      <div onclick="startNewSession()" class="flex items-center space-x-2 cursor-pointer hover:opacity-90 transition select-none" title="TORQ CODE Home">
+        <div class="w-6 h-6 rounded-md bg-gradient-to-br from-slate-900 to-slate-800 border border-white/10 flex items-center justify-center text-accent-steel shadow-sm">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M12 6V18M6 9.5L18 14.5" stroke="#F4F4F5" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span class="font-semibold text-text-primary tracking-tight text-[13px]">
+          TORQ <span class="text-accent-steel font-normal">CODE</span>
+        </span>
+        <span class="text-[9px] text-text-muted font-mono px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.06]">v0.1.0</span>
       </div>
 
       <!-- Sidebar Toggle -->
@@ -218,57 +224,62 @@
         <i class="fa-solid fa-table-columns text-[11px]"></i>
       </button>
 
-      <!-- History Arrows & Search -->
-      <button onclick="history.back()" title="Go Back" class="hover:text-white transition p-1 text-text-muted rounded hover:bg-white/[0.04]">
-        <i class="fa-solid fa-arrow-left text-[10px]"></i>
+      <!-- Active Project / Workspace Indicator -->
+      <button onclick="openWorkspaceModal()" title="Switch Active Project Workspace" class="flex items-center space-x-1.5 px-2 py-0.5 rounded bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[11px] font-mono text-text-secondary hover:text-white transition">
+        <i class="fa-regular fa-folder text-[10px] text-accent-steel"></i>
+        <span id="header-ws-name">test_workspace</span>
+        <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
       </button>
-      <button onclick="history.forward()" title="Go Forward" class="hover:text-white transition p-1 text-text-muted rounded hover:bg-white/[0.04]">
-        <i class="fa-solid fa-arrow-right text-[10px]"></i>
-      </button>
-      <button onclick="openConfigModal()" title="Search or Command Palette" class="hover:text-white transition p-1 text-text-muted rounded hover:bg-white/[0.04]">
-        <i class="fa-solid fa-magnifying-glass text-[10px]"></i>
-      </button>
-
-      <!-- Window Breadcrumb Menu Items -->
-      <div class="hidden sm:flex items-center space-x-3.5 ml-2 text-text-muted text-[11px] font-sans tracking-tight">
-        <span class="text-white font-medium cursor-pointer" onclick="startNewSession()">Antigravity</span>
-        <span class="hover:text-white cursor-pointer transition" onclick="openWorkspaceModal()">Workspace</span>
-        <span class="hover:text-white cursor-pointer transition" onclick="toggleSidebar()">View</span>
-        <span class="hover:text-white cursor-pointer transition" onclick="openConfigModal()">Window</span>
-      </div>
     </div>
 
-    <!-- Right: Working Memory, Open IDE & Window Controls -->
-    <div class="flex items-center space-x-2.5">
+    <!-- Middle Area: Git Branch + Quick Search Bar -->
+    <div class="flex items-center space-x-2">
+      <!-- Git Branch Context -->
+      <button onclick="openBranchPopover(event)" title="Git Branch Context" class="flex items-center space-x-1 px-2 py-0.5 rounded bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[11px] font-mono text-text-muted hover:text-white transition">
+        <i class="fa-solid fa-code-branch text-[10px] text-accent-steel"></i>
+        <span id="header-branch-name">main</span>
+        <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
+      </button>
+
+      <!-- Quick Codebase Search Trigger -->
+      <button onclick="openSearchModal()" title="Search Files & Code (⌘K / Ctrl+K)" class="hidden sm:flex items-center space-x-2 px-2.5 py-0.5 rounded bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] text-[11px] text-text-muted hover:text-text-primary transition font-sans">
+        <i class="fa-solid fa-magnifying-glass text-[10px]"></i>
+        <span>Search files & code...</span>
+        <span class="text-[9px] font-mono bg-white/[0.05] px-1 py-0.2 rounded border border-white/10">⌘K</span>
+      </button>
+    </div>
+
+    <!-- Right Area: Working Memory + Cascade Status + Settings + Clear Chat -->
+    <div class="flex items-center space-x-2">
       <!-- Working Memory Trigger Button -->
-      <button onclick="toggleMemoryDrawer()" title="View Agent Working Memory & Knowledge Base" class="px-2 py-0.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white transition flex items-center space-x-1.5 border border-white/[0.06] text-[11px]">
+      <button onclick="toggleMemoryDrawer()" title="View Agent Working Memory & Knowledge Base" class="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white transition flex items-center space-x-1.5 border border-white/[0.06] text-[11px]">
         <i class="fa-solid fa-brain text-[10px] text-accent-steel"></i>
         <span>Working Memory</span>
       </button>
 
-      <!-- Open IDE Action -->
-      <button onclick="openInIDE()" title="Open Current Workspace in VS Code / IDE" class="px-2.5 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-text-primary hover:text-white transition text-[11px] font-medium border border-white/[0.08]">
-        Open IDE
-      </button>
-
-      <!-- Ellipsis Menu -->
-      <button onclick="openConfigModal()" title="Options & System Check" class="text-text-muted hover:text-text-primary p-1 rounded hover:bg-white/[0.04] transition">
-        <i class="fa-solid fa-ellipsis text-xs"></i>
-      </button>
-
-      <!-- Minimal Window Indicator Icons -->
-      <div class="flex items-center space-x-2 pl-1.5 border-l border-white/[0.06] text-text-muted">
-        <button class="hover:text-white p-0.5"><i class="fa-solid fa-minus text-[8px]"></i></button>
-        <button class="hover:text-white p-0.5"><i class="fa-regular fa-square text-[8px]"></i></button>
-        <button onclick="promptClearChat()" title="Clear / Reset Conversation" class="hover:text-accent-rose p-0.5"><i class="fa-solid fa-xmark text-[10px]"></i></button>
+      <!-- Inference Cascade Dots -->
+      <div onclick="openModelPopover(event)" title="Inference Cascade: Gemini, Groq, Ollama" class="flex items-center space-x-1.5 cursor-pointer px-2 py-1 rounded hover:bg-white/[0.04] transition">
+        <span id="gemini-dot" class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>
+        <span id="groq-dot" class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>
+        <span id="ollama-dot" class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>
       </div>
+
+      <!-- Settings Trigger -->
+      <button onclick="openConfigModal()" title="System Diagnostics & Settings" class="text-text-muted hover:text-text-primary p-1.5 rounded hover:bg-white/[0.04] transition">
+        <i class="fa-solid fa-gear text-xs"></i>
+      </button>
+
+      <!-- Clear Active Conversation -->
+      <button onclick="promptClearChat()" title="Clear Active Conversation" class="text-text-muted hover:text-accent-rose p-1.5 rounded hover:bg-white/[0.04] transition">
+        <i class="fa-regular fa-trash-can text-xs"></i>
+      </button>
     </div>
   </header>
 
   <!-- Workspace Shell -->
   <div class="flex-1 flex overflow-hidden relative">
 
-    <!-- Left Collapsible Sidebar (Antigravity Layout) -->
+    <!-- Left Collapsible Sidebar -->
     <aside id="sidebar" class="w-64 bg-sidebar border-r border-white/[0.04] flex flex-col shrink-0 select-none transition-all duration-200 ease-in-out z-20">
       
       <!-- New Conversation Action Pill -->
@@ -279,78 +290,77 @@
         </button>
       </div>
 
-      <!-- Quick Section Links -->
-      <div class="px-3 py-1 space-y-0.5 text-xs text-text-muted">
-        <div onclick="openConfigModal()" class="flex items-center space-x-2.5 px-2 py-1.5 rounded-lg hover:text-white hover:bg-white/[0.03] cursor-pointer transition">
-          <i class="fa-regular fa-clock text-[11px]"></i>
-          <span>Automations</span>
-        </div>
-        <div onclick="toggleMemoryDrawer()" class="flex items-center space-x-2.5 px-2 py-1.5 rounded-lg hover:text-white hover:bg-white/[0.03] cursor-pointer transition">
-          <i class="fa-solid fa-shapes text-[11px]"></i>
-          <span>Customizations</span>
-        </div>
-      </div>
-
-      <!-- Projects Section -->
-      <div class="px-3 pt-3 pb-1">
+      <!-- PROJECTS Section (Actual registered projects) -->
+      <div class="px-3 pt-2 pb-1">
         <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5 px-1">
           <span>Projects</span>
-          <div class="flex items-center space-x-1.5 text-text-muted">
-            <button onclick="fetchSessions()" title="Sort / Refresh Projects" class="hover:text-white p-0.5">
-              <i class="fa-solid fa-arrow-down-short-wide text-[10px]"></i>
+          <div class="flex items-center space-x-1">
+            <button onclick="openAddProjectModal()" title="Open/Add Project Directory" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
+              <i class="fa-solid fa-plus text-[10px]"></i>
             </button>
-            <button onclick="startNewSession()" title="New Project Conversation" class="hover:text-white p-0.5">
-              <i class="fa-regular fa-clone text-[10px]"></i>
+            <button onclick="fetchProjects()" title="Refresh Projects" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
+              <i class="fa-solid fa-arrows-rotate text-[10px]"></i>
             </button>
           </div>
         </div>
 
-        <!-- Project Folder Item -->
-        <div class="space-y-1">
-          <div class="flex items-center space-x-2 text-xs font-medium text-text-primary px-1 py-1 cursor-pointer">
-            <i class="fa-regular fa-folder text-[11px] text-accent-steel"></i>
-            <span class="tracking-tight uppercase text-[11px] font-bold">TORQ</span>
-          </div>
-
-          <!-- Project Sessions List -->
-          <div id="sessions-list" class="space-y-0.5 text-xs pl-3 max-h-36 overflow-y-auto">
-            <!-- Populated by JS -->
-          </div>
+        <!-- Dynamic Projects List Container -->
+        <div id="projects-list" class="space-y-1 text-xs max-h-32 overflow-y-auto">
+          <!-- Populated by JS -->
         </div>
       </div>
 
       <div class="h-[1px] bg-white/[0.04] mx-3 my-2"></div>
 
-      <!-- Workspace Files Navigation -->
-      <div class="flex-1 overflow-y-auto px-3 py-1 flex flex-col">
-        <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2 px-1">
+      <!-- WORKSPACE FILES Section (File Explorer for Active Project) -->
+      <div class="flex-1 overflow-y-auto px-3 py-1 flex flex-col min-h-0">
+        <div class="flex items-center justify-between text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5 px-1">
           <div class="flex items-center space-x-1.5">
             <span>Workspace Files</span>
-            <span id="files-counter" class="text-[10px] text-text-muted font-mono bg-white/[0.04] px-1.5 py-0.2 rounded">8</span>
+            <span id="files-counter" class="text-[10px] text-text-muted font-mono bg-white/[0.04] px-1.5 py-0.2 rounded">0</span>
           </div>
-          <button onclick="fetchFiles(true)" title="Refresh Files" class="hover:text-text-primary p-0.5">
-            <i id="files-refresh-icon" class="fa-solid fa-arrows-rotate text-[10px]"></i>
-          </button>
+          <div class="flex items-center space-x-1 text-text-muted">
+            <button onclick="openCreateFileModal()" title="New File in Workspace" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
+              <i class="fa-regular fa-file text-[10px]"></i>
+            </button>
+            <button onclick="openCreateDirectoryModal()" title="New Directory in Workspace" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
+              <i class="fa-regular fa-folder text-[10px]"></i>
+            </button>
+            <button onclick="fetchFiles(true)" title="Refresh File Tree" class="hover:text-white p-1 rounded hover:bg-white/[0.04]">
+              <i id="files-refresh-icon" class="fa-solid fa-arrows-rotate text-[10px]"></i>
+            </button>
+          </div>
         </div>
 
-        <div id="file-list" class="space-y-0.5 text-xs font-mono flex-1">
+        <!-- Quick Filter Input -->
+        <div class="mb-2">
+          <input 
+            type="text" 
+            id="file-filter-input" 
+            oninput="filterFileTree(this.value)" 
+            placeholder="Filter files..." 
+            class="w-full bg-canvas/70 border border-white/[0.06] rounded-lg px-2.5 py-1 text-[11px] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus:border-accent-steel font-mono"
+          >
+        </div>
+
+        <!-- Dynamic File Tree Container -->
+        <div id="file-list" class="space-y-0.5 text-xs font-mono flex-1 overflow-y-auto pr-0.5">
           <div class="text-text-muted italic p-2 text-[11px]">Loading files...</div>
         </div>
       </div>
 
-      <!-- Sidebar Footer: Settings & Live Cascade Status Dots -->
+      <!-- Sidebar Footer: Settings & Offline Mode -->
       <div class="p-3 border-t border-white/[0.04] bg-sidebar flex items-center justify-between text-xs text-text-muted">
         <button onclick="openConfigModal()" title="TORQ CODE Settings & Health" class="flex items-center space-x-2 text-text-muted hover:text-white transition">
           <i class="fa-solid fa-gear text-xs"></i>
           <span class="text-[11px] font-sans">Settings</span>
         </button>
 
-        <!-- 3 Live Green Status Indicators (Gemini, Groq, Ollama) -->
-        <div onclick="openModelPopover(event)" title="Live Provider Status: Gemini, Groq, Ollama" class="flex items-center space-x-1.5 cursor-pointer px-1 py-0.5 rounded hover:bg-white/[0.04] transition">
-          <span id="gemini-dot" class="w-2 h-2 rounded-full bg-accent-emerald shadow-[0_0_6px_rgba(52,211,153,0.4)]"></span>
-          <span id="groq-dot" class="w-2 h-2 rounded-full bg-accent-emerald shadow-[0_0_6px_rgba(52,211,153,0.4)]"></span>
-          <span id="ollama-dot" class="w-2 h-2 rounded-full bg-accent-emerald shadow-[0_0_6px_rgba(52,211,153,0.4)]"></span>
-        </div>
+        <label class="flex items-center space-x-2 cursor-pointer hover:text-text-secondary transition select-none">
+          <input type="checkbox" id="offline-toggle" onchange="handleOfflineToggle()" class="sr-only peer">
+          <div class="w-7 h-4 bg-surface-card peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-accent-steel border border-white/10"></div>
+          <span class="text-[11px] font-sans">Offline Only</span>
+        </label>
       </div>
     </aside>
 
@@ -360,36 +370,31 @@
       <!-- Conversation Scroll Stream -->
       <div id="chat-stream" class="flex-1 overflow-y-auto px-4 py-8 space-y-6 flex flex-col justify-between">
         
-        <!-- Antigravity-Style Center Empty State -->
+        <!-- Official TORQ CODE Center Empty State -->
         <div id="welcome-container" class="flex-1 flex flex-col items-center justify-center -mt-10 select-none transition-opacity duration-200">
           
-          <!-- Iconic Metallic Chrome Swoop Emblem -->
-          <div class="mb-6 flex justify-center opacity-90 hover:opacity-100 transition-opacity duration-300">
-            <svg width="68" height="68" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Original TORQ Geometric Emblem -->
+          <div class="mb-5 flex justify-center opacity-90 hover:opacity-100 transition-opacity duration-300">
+            <svg width="64" height="64" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="24" cy="24" r="22" stroke="#242630" stroke-width="1.5" stroke-dasharray="3 3"/>
+              <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="url(#torqHexGrad)" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
               <defs>
-                <linearGradient id="swoopGrad" x1="15%" y1="100%" x2="85%" y2="0%">
-                  <stop offset="0%" stop-color="#374151" />
-                  <stop offset="25%" stop-color="#9CA3AF" />
-                  <stop offset="50%" stop-color="#F3F4F6" />
-                  <stop offset="75%" stop-color="#9CA3AF" />
-                  <stop offset="100%" stop-color="#1F2937" />
+                <linearGradient id="torqHexGrad" x1="10" y1="6" x2="38" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#38BDF8"/>
+                  <stop offset="1" stop-color="#9BB8D5"/>
                 </linearGradient>
-                <filter id="subtleGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="3" result="blur" />
-                  <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                </filter>
               </defs>
-              <path d="M 22 75 C 32 40, 68 40, 78 75 C 70 56, 30 56, 22 75 Z" fill="url(#swoopGrad)" filter="url(#subtleGlow)"/>
-              <path d="M 25 74 C 36 43, 64 43, 75 74 C 68 59, 32 59, 25 74 Z" fill="#FFFFFF" opacity="0.4"/>
             </svg>
           </div>
 
-          <!-- Clean Welcome Typography (Antigravity Matching) -->
+          <!-- Clean Welcome Typography -->
           <h1 class="text-2xl md:text-3xl font-normal text-white tracking-tight text-center px-4">
-            Welcome back, Kalaiselvan. Where should we pick up?
+            Welcome to TORQ CODE
           </h1>
-          <p class="text-xs text-text-muted mt-2.5 font-mono tracking-widest uppercase text-center opacity-70">
-            TORQ CODE • Autonomous Local Coding Agent
+          <p class="text-xs text-text-muted mt-2 font-mono tracking-wider uppercase text-center opacity-70">
+            Autonomous Local Coding Agent • Model-Directed Execution
           </p>
 
         </div>
@@ -397,7 +402,7 @@
         <!-- Rendered Message Turns -->
         <div id="messages-list" class="max-w-3xl mx-auto w-full space-y-6"></div>
 
-        <!-- In-Progress Processing Card (Antigravity Pulsing Indicator) -->
+        <!-- In-Progress Processing Card (Pulsing Indicator) -->
         <div id="in-progress-card" class="hidden max-w-3xl mx-auto w-full">
           <div class="agent-turn flex flex-col space-y-2">
             <div class="flex items-center space-x-2 text-xs text-text-muted px-1">
@@ -417,7 +422,7 @@
 
       </div>
 
-      <!-- Signature Floating Composer Capsule (Exact Antigravity Replication) -->
+      <!-- Signature Floating Composer Capsule -->
       <div class="px-4 pb-6 pt-1 shrink-0 flex justify-center z-20">
         <div class="w-full max-w-3xl">
           
@@ -427,7 +432,7 @@
             <div class="flex items-center justify-between pb-2 text-[11px] select-none border-b border-white/[0.04]">
               <div class="flex items-center space-x-2 text-text-muted">
                 <button onclick="openWorkspaceModal()" class="hover:text-text-primary cursor-pointer flex items-center space-x-1.5 py-0.5 px-2 rounded-md hover:bg-white/[0.04] transition">
-                  <i class="fa-regular fa-folder text-[11px]"></i>
+                  <i class="fa-regular fa-folder text-[11px] text-accent-steel"></i>
                   <span id="capsule-ws-name" class="font-mono text-text-secondary">test_workspace</span>
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </button>
@@ -438,7 +443,7 @@
                 </button>
               </div>
 
-              <!-- Ask | Plan | Agent Pills (Matching Antigravity Style) -->
+              <!-- Ask | Plan | Agent Pills -->
               <div class="flex items-center bg-black/40 border border-white/[0.06] rounded-full p-0.5 text-xs">
                 <button id="mode-ask-btn" onclick="setMode('ask')" class="px-2.5 py-0.5 rounded-full text-text-muted hover:text-white transition">Ask</button>
                 <button id="mode-plan-btn" onclick="setMode('plan')" class="px-2.5 py-0.5 rounded-full text-text-muted hover:text-white transition">Plan</button>
@@ -449,7 +454,7 @@
             <!-- Staged File Attachments -->
             <div id="staged-attachments" class="hidden py-1.5 flex flex-wrap gap-1.5 border-b border-white/[0.04] mb-1.5"></div>
 
-            <!-- Prompt Input Textarea (Antigravity Placeholder) -->
+            <!-- Prompt Input Textarea -->
             <textarea 
               id="task-input" 
               rows="1" 
@@ -504,7 +509,7 @@
           </div>
 
           <div class="text-[10px] text-text-muted/60 text-center mt-2 font-mono">
-            Enter to send • Shift + Enter for new line • Ctrl+B to toggle sidebar
+            Enter to send • Shift + Enter for new line • Ctrl+B to toggle sidebar • ⌘K to search
           </div>
 
         </div>
@@ -625,15 +630,20 @@
     <div id="models-options-list" class="space-y-1.5"></div>
   </div>
 
-  <!-- File Preview Modal -->
+  <!-- File Preview & Editor Modal -->
   <div id="file-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-6">
-    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl">
-      <div class="p-4 border-b border-white/[0.06] flex items-center justify-between bg-surface-elevated rounded-t-2xl">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-4xl h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-3.5 px-4 border-b border-white/[0.06] flex items-center justify-between bg-surface-elevated shrink-0">
         <div class="flex items-center space-x-2">
           <i class="fa-regular fa-file-code text-accent-steel text-sm"></i>
           <span id="modal-filename" class="font-mono text-xs text-white font-bold"></span>
+          <span id="modal-edit-badge" class="hidden text-[10px] text-accent-amber font-mono bg-accent-amber/10 border border-accent-amber/20 px-1.5 py-0.2 rounded">Modified</span>
         </div>
         <div class="flex items-center space-x-2">
+          <button onclick="saveCurrentModalFile()" id="modal-save-btn" class="px-3 py-1 rounded-lg bg-accent-sky/20 hover:bg-accent-sky/30 text-accent-sky border border-accent-sky/30 text-xs font-medium transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-floppy-disk text-[10px]"></i>
+            <span>Save</span>
+          </button>
           <button onclick="attachCurrentModalFile()" class="px-3 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-text-primary text-xs font-medium transition flex items-center space-x-1.5 border border-white/10">
             <i class="fa-solid fa-paperclip text-[10px]"></i>
             <span>Attach to Prompt</span>
@@ -641,8 +651,144 @@
           <button onclick="closeFileModal()" class="text-text-muted hover:text-white p-1">✕</button>
         </div>
       </div>
-      <div class="flex-1 overflow-y-auto p-4 bg-canvas text-xs font-mono text-slate-300">
-        <pre id="modal-content"></pre>
+      <div class="flex-1 bg-canvas p-0 flex flex-col overflow-hidden">
+        <textarea id="modal-content-editor" oninput="$('modal-edit-badge').classList.remove('hidden')" class="w-full flex-1 bg-transparent text-xs font-mono text-slate-200 resize-none focus:outline-none p-4 leading-relaxed overflow-y-auto selection:bg-slate-700/50"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create File Modal -->
+  <div id="create-file-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+        <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-regular fa-file text-accent-sky"></i>
+          <span>Create New File</span>
+        </span>
+        <button onclick="$('create-file-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="text-text-muted block mb-1">File Path (Relative to Workspace):</label>
+          <input id="new-file-path-input" type="text" placeholder="e.g. src/calculator.py" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+        </div>
+        <div>
+          <label class="text-text-muted block mb-1">Initial Content (Optional):</label>
+          <textarea id="new-file-content-input" rows="4" placeholder="# Initial code or description" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono resize-none"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end space-x-2 pt-1">
+        <button onclick="$('create-file-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="submitCreateFile()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Create File</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Directory Modal -->
+  <div id="create-dir-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+        <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-regular fa-folder text-accent-steel"></i>
+          <span>Create New Directory</span>
+        </span>
+        <button onclick="$('create-dir-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-2 text-xs">
+        <label class="text-text-muted block">Directory Path:</label>
+        <input id="new-dir-path-input" type="text" placeholder="e.g. tests/unit or docs" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+      </div>
+      <div class="flex justify-end space-x-2 pt-1">
+        <button onclick="$('create-dir-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="submitCreateDirectory()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Create Directory</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Modal -->
+  <div id="rename-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+        <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-solid fa-pen-to-square text-accent-amber"></i>
+          <span>Rename Item</span>
+        </span>
+        <button onclick="$('rename-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <span class="text-text-muted block mb-1">Current Path:</span>
+          <div id="rename-source-label" class="p-2 bg-canvas rounded-lg text-text-secondary font-mono"></div>
+        </div>
+        <div>
+          <label class="text-text-muted block mb-1">New Path:</label>
+          <input id="rename-target-input" type="text" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+        </div>
+      </div>
+      <div class="flex justify-end space-x-2 pt-1">
+        <button onclick="$('rename-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="submitRename()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Rename</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="delete-confirm-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+      <div class="space-y-2">
+        <h3 class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-regular fa-trash-can text-accent-rose"></i>
+          <span>Delete Workspace Item?</span>
+        </h3>
+        <p class="text-xs text-text-muted leading-relaxed">
+          Are you sure you want to permanently delete:
+        </p>
+        <div id="delete-target-path" class="p-2 bg-canvas rounded-lg text-xs font-mono text-accent-rose break-all"></div>
+      </div>
+      <div class="flex justify-end space-x-2 pt-2">
+        <button onclick="$('delete-confirm-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="confirmDeleteFile()" class="px-4 py-1.5 rounded-xl bg-accent-rose text-white text-xs font-semibold hover:opacity-90 transition">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search & Command Palette Modal (⌘K) -->
+  <div id="search-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-start justify-center pt-20 p-4">
+    <div class="bg-surface-card border border-white/[0.1] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]">
+      <div class="p-3 border-b border-white/[0.06] flex items-center space-x-3 bg-surface-elevated">
+        <i class="fa-solid fa-magnifying-glass text-text-muted text-xs"></i>
+        <input 
+          id="global-search-input" 
+          oninput="performDebouncedSearch(this.value)" 
+          type="text" 
+          placeholder="Search files and code snippets across workspace..." 
+          class="flex-1 bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none font-sans"
+        >
+        <span class="text-[10px] text-text-muted font-mono bg-white/[0.05] px-1.5 py-0.5 rounded border border-white/10">ESC</span>
+      </div>
+      <div id="search-results-container" class="flex-1 overflow-y-auto p-3 space-y-2 text-xs font-mono">
+        <div class="text-text-muted italic p-4 text-center">Type at least 2 characters to search files and code...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Project Modal -->
+  <div id="add-project-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+        <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
+          <i class="fa-regular fa-folder-open text-accent-steel"></i>
+          <span>Open or Add Project</span>
+        </span>
+        <button onclick="$('add-project-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
+      </div>
+      <div class="space-y-2 text-xs">
+        <label class="text-text-muted block">Project Directory Path (Absolute or Relative):</label>
+        <input id="add-project-path-input" type="text" placeholder="e.g. E:\Aiver\TORQ\test_workspace" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+      </div>
+      <div class="flex justify-end space-x-2 pt-1">
+        <button onclick="$('add-project-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
+        <button onclick="submitAddProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Open Project</button>
       </div>
     </div>
   </div>
@@ -695,6 +841,9 @@
       activeMode: 'agent',
       activeSessionId: 'session-1',
       sessions: [],
+      projects: [],
+      files: [],
+      expandedFolders: new Set(),
       workspaceRoot: '',
       workspaceName: '',
       git: { is_git: false, branch: 'main', branches: ['main'] },
@@ -717,6 +866,11 @@
         e.preventDefault();
         toggleSidebar();
       }
+      // Ctrl+K or Cmd+K to open search palette
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openSearchModal();
+      }
     });
 
     function closeAllModals() {
@@ -724,6 +878,12 @@
       $('branch-popover').classList.add('hidden');
       $('model-popover').classList.add('hidden');
       $('file-modal').classList.add('hidden');
+      $('create-file-modal').classList.add('hidden');
+      $('create-dir-modal').classList.add('hidden');
+      $('rename-modal').classList.add('hidden');
+      $('delete-confirm-modal').classList.add('hidden');
+      $('search-modal').classList.add('hidden');
+      $('add-project-modal').classList.add('hidden');
       $('clear-confirm-modal').classList.add('hidden');
       $('config-modal').classList.add('hidden');
       $('memory-drawer').classList.add('hidden');
@@ -759,7 +919,7 @@
       }
     }
 
-    // Tri-Modal Segmented Switcher (Antigravity Style)
+    // Tri-Modal Segmented Switcher (TORQ Standard)
     function setMode(mode) {
       appState.activeMode = mode;
       const askBtn = $('mode-ask-btn');
@@ -773,7 +933,7 @@
 
       if (mode === 'ask') {
         askBtn.className = 'px-3 py-0.5 rounded-full bg-white text-black font-semibold transition shadow-sm text-xs';
-        input.placeholder = 'Ask anything, @ to mention, / for actions (Ask Mode - Read only)...';
+        input.placeholder = 'Ask anything about the codebase (read-only)...';
       } else if (mode === 'plan') {
         planBtn.className = 'px-3 py-0.5 rounded-full bg-white text-black font-semibold transition shadow-sm text-xs';
         input.placeholder = 'Describe a feature or refactoring to plan... (Plan Mode)';
@@ -783,17 +943,178 @@
       }
     }
 
-    async function openInIDE() {
+    // Projects Management (Unified Workspace Source of Truth)
+    async function fetchProjects() {
       try {
-        const res = await fetch('/api/ide/open', { method: 'POST' });
+        const res = await fetch('/api/projects');
         const data = await res.json();
-        if (data.status === 'ok') {
-          // Subtle notification
-          const notif = document.createElement('div');
-          notif.className = 'fixed top-12 right-6 bg-surface-card border border-white/10 rounded-xl px-4 py-2 text-xs text-white shadow-2xl z-50 flex items-center space-x-2';
-          notif.innerHTML = '<i class="fa-solid fa-code text-accent-steel"></i><span>' + escapeHtml(data.message) + '</span>';
-          document.body.appendChild(notif);
-          setTimeout(() => notif.remove(), 3000);
+        appState.projects = data.projects || [];
+        const container = $('projects-list');
+        container.innerHTML = '';
+
+        if (appState.projects.length === 0) {
+          container.innerHTML = '<div class="text-text-muted italic text-[11px] px-1 py-1">No projects registered</div>';
+          return;
+        }
+
+        appState.projects.forEach(p => {
+          const isActive = p.is_active;
+          const item = document.createElement('div');
+          item.className = `p-1.5 px-2 rounded-lg cursor-pointer flex items-center justify-between text-xs transition group ${
+            isActive ? 'bg-white/[0.08] text-white border border-white/10 font-medium' : 'text-text-secondary hover:text-white hover:bg-white/[0.04]'
+          }`;
+          item.innerHTML = `
+            <div class="flex items-center space-x-2 truncate">
+              <i class="fa-regular ${isActive ? 'fa-folder-open text-accent-steel' : 'fa-folder text-text-muted'} text-[11px]"></i>
+              <span class="truncate font-sans font-medium">${escapeHtml(p.name)}</span>
+              <span class="text-[9px] font-mono text-text-muted">(${escapeHtml(p.git_branch)})</span>
+            </div>
+            <div class="flex items-center space-x-1.5 shrink-0">
+              ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>' : `
+                <button onclick="removeProject('${escapeHtml(p.path)}', event)" title="Remove from recent" class="hidden group-hover:flex text-text-muted hover:text-accent-rose text-[10px] p-0.5">✕</button>
+              `}
+            </div>
+          `;
+          if (!isActive) {
+            item.onclick = () => switchWorkspace(p.path);
+          }
+          container.appendChild(item);
+        });
+      } catch (err) {}
+    }
+
+    function openAddProjectModal() {
+      $('add-project-modal').classList.remove('hidden');
+      $('add-project-path-input').focus();
+    }
+
+    async function submitAddProject() {
+      const path = $('add-project-path-input').value.trim();
+      if (!path) return;
+      try {
+        const res = await fetch('/api/projects/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Failed to add project');
+          return;
+        }
+        $('add-project-modal').classList.add('hidden');
+        $('add-project-path-input').value = '';
+        fetchStatus();
+        fetchProjects();
+        fetchFiles();
+        fetchSessions();
+      } catch (err) {
+        alert('Error adding project: ' + err.message);
+      }
+    }
+
+    async function removeProject(path, event) {
+      if (event) event.stopPropagation();
+      try {
+        await fetch('/api/projects', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path }),
+        });
+        fetchProjects();
+      } catch (err) {}
+    }
+
+    async function switchWorkspace(path) {
+      try {
+        const res = await fetch('/api/workspace/switch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path }),
+        });
+        if (res.ok) {
+          fetchStatus();
+          fetchProjects();
+          fetchFiles();
+          fetchSessions();
+        }
+      } catch (err) {}
+    }
+
+    // Search & Command Palette (⌘K)
+    function openSearchModal() {
+      $('search-modal').classList.remove('hidden');
+      $('global-search-input').value = '';
+      $('global-search-input').focus();
+      $('search-results-container').innerHTML = '<div class="text-text-muted italic p-4 text-center">Type at least 2 characters to search files and code...</div>';
+    }
+
+    let searchDebounceTimer = null;
+    function performDebouncedSearch(query) {
+      clearTimeout(searchDebounceTimer);
+      if (!query || query.trim().length < 2) {
+        $('search-results-container').innerHTML = '<div class="text-text-muted italic p-4 text-center">Type at least 2 characters to search files and code...</div>';
+        return;
+      }
+      searchDebounceTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`);
+          const data = await res.json();
+          renderSearchResults(data);
+        } catch (err) {}
+      }, 250);
+    }
+
+    function renderSearchResults(data) {
+      const container = $('search-results-container');
+      container.innerHTML = '';
+      const files = data.files || [];
+      const codeMatches = data.code_matches || [];
+
+      if (files.length === 0 && codeMatches.length === 0) {
+        container.innerHTML = `<div class="text-text-muted italic p-4 text-center">No results found for "${escapeHtml(data.query)}"</div>`;
+        return;
+      }
+
+      if (files.length > 0) {
+        const fileSec = document.createElement('div');
+        fileSec.innerHTML = `<div class="text-[10px] uppercase font-bold text-accent-steel px-2 py-1">Matching Files (${files.length})</div>`;
+        files.forEach(f => {
+          const item = document.createElement('div');
+          item.className = 'p-1.5 px-2 rounded-lg hover:bg-white/[0.06] cursor-pointer flex items-center space-x-2 text-text-primary transition';
+          item.innerHTML = `<i class="fa-regular fa-file text-text-muted text-[11px]"></i><span>${escapeHtml(f)}</span>`;
+          item.onclick = () => {
+            $('search-modal').classList.add('hidden');
+            previewFile(f);
+          };
+          fileSec.appendChild(item);
+        });
+        container.appendChild(fileSec);
+      }
+
+      if (codeMatches.length > 0) {
+        const codeSec = document.createElement('div');
+        codeSec.className = 'mt-2 pt-2 border-t border-white/[0.04]';
+        codeSec.innerHTML = `<div class="text-[10px] uppercase font-bold text-accent-sky px-2 py-1">Code Matches (${codeMatches.length})</div>`;
+        codeMatches.forEach(m => {
+          const item = document.createElement('div');
+          item.className = 'p-1.5 px-2 rounded-lg hover:bg-white/[0.06] cursor-pointer space-y-0.5 text-text-primary transition';
+          item.innerHTML = `
+            <div class="text-[11px] text-text-secondary flex items-center justify-between">
+              <span>${escapeHtml(m.file)}</span>
+              <span class="text-[10px] font-mono text-accent-steel">Line ${m.line}</span>
+            </div>
+            <div class="text-[11px] text-slate-300 font-mono bg-canvas/60 p-1 rounded truncate">${escapeHtml(m.text)}</div>
+          `;
+          item.onclick = () => {
+            $('search-modal').classList.add('hidden');
+            previewFile(m.file);
+          };
+          codeSec.appendChild(item);
+        });
+        container.appendChild(codeSec);
+      }
+    }
         } else {
           alert('Could not launch IDE automatically: ' + data.message);
         }
@@ -1372,57 +1693,83 @@
       try {
         const res = await fetch('/api/workspace');
         const data = await res.json();
-        const files = data.files || [];
-        const container = $('file-list');
+        appState.files = data.files || [];
         const counter = $('files-counter');
-        if (counter) counter.textContent = files.length;
-        container.innerHTML = '';
-        if (files.length === 0) {
-          container.innerHTML = '<div class="text-text-muted italic text-[11px] px-2 py-1">No files in workspace</div>';
-          return;
-        }
-
-        files.forEach(f => {
-          const item = document.createElement('div');
-          item.className = 'px-2 py-1 rounded-md text-text-secondary hover:text-white hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition group';
-          const isDir = f.endsWith('/');
-          let iconClass = 'fa-regular fa-file-code text-accent-steel';
-          if (isDir) {
-            iconClass = 'fa-regular fa-folder text-text-muted';
-          } else if (f.endsWith('.py')) {
-            iconClass = 'fa-brands fa-python text-accent-sky';
-          } else if (f.endsWith('.json')) {
-            iconClass = 'fa-solid fa-code text-accent-amber';
-          } else if (f.endsWith('.md')) {
-            iconClass = 'fa-brands fa-markdown text-accent-steel';
-          } else if (f.startsWith('.')) {
-            iconClass = 'fa-regular fa-file text-text-muted';
-          }
-
-          item.innerHTML = `
-            <span class="truncate flex items-center space-x-2">
-              <i class="${iconClass} text-[10px]"></i>
-              <span class="font-sans">${f}</span>
-            </span>
-            ${!isDir ? `
-              <div class="hidden group-hover:flex items-center space-x-1">
-                <button onclick="previewFile('${f}', event)" title="Preview file" class="text-text-muted hover:text-white p-0.5"><i class="fa-regular fa-eye text-[10px]"></i></button>
-                <button onclick="quickAttachFile('${f}', event)" title="Attach file to prompt" class="text-text-muted hover:text-accent-steel p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
-              </div>
-            ` : ''}
-          `;
-          if (!isDir) {
-            item.onclick = () => previewFile(f);
-          }
-          container.appendChild(item);
-        });
+        if (counter) counter.textContent = appState.files.length;
+        renderFileTree(appState.files);
       } catch (err) {}
       finally {
         if (rotate && icon) setTimeout(() => icon.classList.remove('fa-spin'), 400);
       }
     }
 
-    // File Preview Modal
+    function filterFileTree(query) {
+      if (!query || !query.trim()) {
+        renderFileTree(appState.files);
+        return;
+      }
+      const q = query.trim().toLowerCase();
+      const filtered = appState.files.filter(f => f.toLowerCase().includes(q));
+      renderFileTree(filtered);
+    }
+
+    function renderFileTree(files) {
+      const container = $('file-list');
+      container.innerHTML = '';
+      if (!files || files.length === 0) {
+        container.innerHTML = '<div class="text-text-muted italic text-[11px] p-2">No files found</div>';
+        return;
+      }
+
+      files.forEach(f => {
+        const isDir = f.endsWith('/');
+        const cleanName = isDir ? f.slice(0, -1) : f;
+        const depth = (cleanName.match(/\//g) || []).length;
+        const paddingLeft = `${depth * 10 + 6}px`;
+
+        let iconClass = 'fa-regular fa-file-code text-accent-steel';
+        if (isDir) {
+          iconClass = 'fa-regular fa-folder text-accent-steel';
+        } else if (f.endsWith('.py')) {
+          iconClass = 'fa-brands fa-python text-accent-sky';
+        } else if (f.endsWith('.json')) {
+          iconClass = 'fa-solid fa-code text-accent-amber';
+        } else if (f.endsWith('.md')) {
+          iconClass = 'fa-brands fa-markdown text-accent-steel';
+        } else if (f.endsWith('.txt') || f.endsWith('.ini') || f.endsWith('.cfg')) {
+          iconClass = 'fa-regular fa-file-lines text-text-muted';
+        } else if (f.startsWith('.')) {
+          iconClass = 'fa-regular fa-file text-text-muted';
+        }
+
+        const item = document.createElement('div');
+        item.className = 'group py-1 px-1.5 rounded-md hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition';
+        item.style.paddingLeft = paddingLeft;
+        
+        item.innerHTML = `
+          <div class="flex items-center space-x-1.5 truncate">
+            <i class="${iconClass} text-[10px]"></i>
+            <span class="truncate text-text-secondary group-hover:text-white font-sans">${escapeHtml(cleanName.split('/').pop())}${isDir ? '/' : ''}</span>
+          </div>
+          <div class="hidden group-hover:flex items-center space-x-1 shrink-0 text-text-muted">
+            ${!isDir ? `
+              <button onclick="previewFile('${escapeHtml(f)}', event)" title="Preview file" class="hover:text-white p-0.5"><i class="fa-regular fa-eye text-[10px]"></i></button>
+              <button onclick="quickAttachFile('${escapeHtml(f)}', event)" title="Attach file to prompt" class="hover:text-accent-steel p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
+              <button onclick="openFileEditor('${escapeHtml(f)}', event)" title="Edit file" class="hover:text-accent-sky p-0.5"><i class="fa-solid fa-pen text-[9px]"></i></button>
+            ` : ''}
+            <button onclick="openRenameModal('${escapeHtml(f)}', event)" title="Rename" class="hover:text-accent-amber p-0.5"><i class="fa-solid fa-i-cursor text-[9px]"></i></button>
+            <button onclick="promptDeleteFile('${escapeHtml(f)}', event)" title="Delete" class="hover:text-accent-rose p-0.5"><i class="fa-regular fa-trash-can text-[10px]"></i></button>
+          </div>
+        `;
+
+        if (!isDir) {
+          item.onclick = () => previewFile(f);
+        }
+        container.appendChild(item);
+      });
+    }
+
+    // File Preview & Editor Modal Handlers
     async function previewFile(path, event) {
       if (event) event.stopPropagation();
       try {
@@ -1431,10 +1778,36 @@
         if (data.content !== undefined) {
           appState.currentModalFile = { name: path, path: path, content: data.content };
           $('modal-filename').textContent = path;
-          $('modal-content').textContent = data.content;
+          $('modal-content-editor').value = data.content;
+          $('modal-edit-badge').classList.add('hidden');
           $('file-modal').classList.remove('hidden');
         }
       } catch (err) {}
+    }
+
+    function openFileEditor(path, event) {
+      previewFile(path, event);
+    }
+
+    async function saveCurrentModalFile() {
+      if (!appState.currentModalFile) return;
+      const newContent = $('modal-content-editor').value;
+      try {
+        const res = await fetch('/api/file/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: appState.currentModalFile.path, content: newContent }),
+        });
+        if (res.ok) {
+          $('modal-edit-badge').classList.add('hidden');
+          appState.currentModalFile.content = newContent;
+          fetchFiles();
+        } else {
+          alert('Failed to save file');
+        }
+      } catch (err) {
+        alert('Save error: ' + err.message);
+      }
     }
 
     function closeFileModal() {
@@ -1465,6 +1838,122 @@
       } catch (err) {}
     }
 
+    // File/Folder Creation, Renaming, Deleting
+    function openCreateFileModal() {
+      $('create-file-modal').classList.remove('hidden');
+      $('new-file-path-input').value = '';
+      $('new-file-content-input').value = '';
+      $('new-file-path-input').focus();
+    }
+
+    async function submitCreateFile() {
+      const path = $('new-file-path-input').value.trim();
+      const content = $('new-file-content-input').value;
+      if (!path) return;
+      try {
+        const res = await fetch('/api/file/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path, content: content }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Failed to create file');
+          return;
+        }
+        $('create-file-modal').classList.add('hidden');
+        fetchFiles();
+      } catch (err) {
+        alert('File creation failed: ' + err.message);
+      }
+    }
+
+    function openCreateDirectoryModal() {
+      $('create-dir-modal').classList.remove('hidden');
+      $('new-dir-path-input').value = '';
+      $('new-dir-path-input').focus();
+    }
+
+    async function submitCreateDirectory() {
+      const path = $('new-dir-path-input').value.trim();
+      if (!path) return;
+      try {
+        const res = await fetch('/api/directory/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Failed to create directory');
+          return;
+        }
+        $('create-dir-modal').classList.add('hidden');
+        fetchFiles();
+      } catch (err) {
+        alert('Directory creation failed: ' + err.message);
+      }
+    }
+
+    let itemToRename = '';
+    function openRenameModal(path, event) {
+      if (event) event.stopPropagation();
+      itemToRename = path;
+      $('rename-source-label').textContent = path;
+      $('rename-target-input').value = path;
+      $('rename-modal').classList.remove('hidden');
+      $('rename-target-input').focus();
+    }
+
+    async function submitRename() {
+      const newPath = $('rename-target-input').value.trim();
+      if (!newPath || newPath === itemToRename) {
+        $('rename-modal').classList.add('hidden');
+        return;
+      }
+      try {
+        const res = await fetch('/api/file/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: itemToRename, target: newPath }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Rename failed');
+          return;
+        }
+        $('rename-modal').classList.add('hidden');
+        fetchFiles();
+      } catch (err) {
+        alert('Rename error: ' + err.message);
+      }
+    }
+
+    let itemToDelete = '';
+    function promptDeleteFile(path, event) {
+      if (event) event.stopPropagation();
+      itemToDelete = path;
+      $('delete-target-path').textContent = path;
+      $('delete-confirm-modal').classList.remove('hidden');
+    }
+
+    async function confirmDeleteFile() {
+      if (!itemToDelete) return;
+      try {
+        const res = await fetch(`/api/file?path=${encodeURIComponent(itemToDelete)}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          $('delete-confirm-modal').classList.add('hidden');
+          fetchFiles();
+        } else {
+          alert('Failed to delete item');
+        }
+      } catch (err) {
+        alert('Delete error: ' + err.message);
+      }
+    }
+
     // Workspace Switcher Modal
     function openWorkspaceModal() {
       $('workspace-modal').classList.remove('hidden');
@@ -1490,6 +1979,7 @@
         }
         closeWorkspaceModal();
         fetchStatus();
+        fetchProjects();
         fetchFiles();
         fetchSessions();
       } catch (err) {
@@ -1669,6 +2159,7 @@
 
     // App Boot
     fetchStatus();
+    fetchProjects();
     fetchFiles();
     fetchSessions();
   </script>

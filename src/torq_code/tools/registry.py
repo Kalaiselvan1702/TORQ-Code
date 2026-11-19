@@ -148,11 +148,17 @@ def create_default_registry() -> ToolRegistry:
         GetProjectStructureTool,
         ListFilesTool,
         ReadFileTool,
+        SearchCodeTool,
+        SearchFilesTool,
         SearchInFilesTool,
     )
     from torq_code.tools.mutations import (
         ApplyPatchTool,
+        CreateDirectoryTool,
         CreateFileTool,
+        DeleteFileTool,
+        EditFileTool,
+        RenameFileTool,
         WriteFileTool,
     )
     from torq_code.tools.testing import (
@@ -165,9 +171,15 @@ def create_default_registry() -> ToolRegistry:
     registry.register(GetProjectStructureTool())
     registry.register(ReadFileTool())
     registry.register(SearchInFilesTool())
+    registry.register(SearchFilesTool())
+    registry.register(SearchCodeTool())
     registry.register(CreateFileTool())
     registry.register(WriteFileTool())
+    registry.register(EditFileTool())
     registry.register(ApplyPatchTool())
+    registry.register(RenameFileTool())
+    registry.register(CreateDirectoryTool())
+    registry.register(DeleteFileTool())
     registry.register(RunPytestTool())
     registry.register(RunPythonCompileTool())
     return registry

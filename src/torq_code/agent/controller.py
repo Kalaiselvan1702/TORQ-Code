@@ -122,24 +122,28 @@ class AgentController:
     def get_tool_definitions_for_mode(self, mode: ExecutionMode) -> list[Any]:
         """Return the filtered subset of tools allowed for the given execution mode."""
         all_defs = self.registry.get_tool_definitions()
-        if mode == ExecutionMode.ASK:
-            allowed = {"list_files", "get_project_structure", "read_file", "search_in_files"}
-            return [d for d in all_defs if d.name in allowed]
-        elif mode == ExecutionMode.PLAN:
-            allowed = {"list_files", "get_project_structure", "read_file", "search_in_files"}
+        if mode in (ExecutionMode.ASK, ExecutionMode.PLAN):
+            allowed = {"list_files", "get_project_structure", "read_file", "search_in_files", "search_files", "search_code"}
             return [d for d in all_defs if d.name in allowed]
         return all_defs
 
     def validate_tool_permission_for_mode(self, tool_name: str, mode: ExecutionMode) -> None:
         """Enforce strict runtime security boundary per execution mode."""
-        if mode == ExecutionMode.ASK:
-            forbidden = {"create_file", "write_file", "apply_patch", "run_pytest", "run_python_compile"}
-            if tool_name in forbidden:
-                raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in ASK mode. Ask mode is read-only.")
-        elif mode == ExecutionMode.PLAN:
-            forbidden = {"write_file", "apply_patch", "run_pytest", "run_python_compile"}
-            if tool_name in forbidden:
-                raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in PLAN mode. Plan mode cannot modify code or run tests.")
+        mutation_tools = {
+            "create_file",
+            "write_file",
+            "edit_file",
+            "apply_patch",
+            "rename_file",
+            "create_directory",
+            "delete_file",
+            "run_pytest",
+            "run_python_compile",
+        }
+        if mode == ExecutionMode.ASK and tool_name in mutation_tools:
+            raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in ASK mode. Ask mode is read-only.")
+        elif mode == ExecutionMode.PLAN and tool_name in mutation_tools:
+            raise ToolPermissionError(f"Tool '{tool_name}' is strictly forbidden in PLAN mode. Plan mode cannot modify code or execute tests.")
 
     async def execute_task(
         self,

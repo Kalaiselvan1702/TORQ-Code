@@ -38,7 +38,7 @@ def test_tool_filtering_by_mode(test_setup) -> None:
 
     ask_tools = controller.get_tool_definitions_for_mode(ExecutionMode.ASK)
     ask_names = {t.name for t in ask_tools}
-    assert ask_names == {"list_files", "get_project_structure", "read_file", "search_in_files"}
+    assert ask_names == {"list_files", "get_project_structure", "read_file", "search_in_files", "search_files", "search_code"}
     assert "create_file" not in ask_names
     assert "write_file" not in ask_names
     assert "apply_patch" not in ask_names
@@ -46,7 +46,7 @@ def test_tool_filtering_by_mode(test_setup) -> None:
 
     plan_tools = controller.get_tool_definitions_for_mode(ExecutionMode.PLAN)
     plan_names = {t.name for t in plan_tools}
-    assert plan_names == {"list_files", "get_project_structure", "read_file", "search_in_files"}
+    assert plan_names == {"list_files", "get_project_structure", "read_file", "search_in_files", "search_files", "search_code"}
 
     agent_tools = controller.get_tool_definitions_for_mode(ExecutionMode.AGENT)
     agent_names = {t.name for t in agent_tools}

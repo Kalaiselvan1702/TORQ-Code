@@ -108,3 +108,53 @@ def test_ui_html_contains_modes(test_client: TestClient) -> None:
     assert "mode-plan-btn" in res.text
     assert "mode-agent-btn" in res.text
     assert "Working Memory" in res.text
+
+
+def test_ui_projects_api(test_client: TestClient, tmp_path: Path) -> None:
+    """Verify registered project endpoints."""
+    res = test_client.get("/api/projects")
+    assert res.status_code == 200
+    data = res.json()
+    assert "projects" in data
+    assert len(data["projects"]) >= 1
+
+    # Add a project
+    sub_dir = tmp_path / "sub_project"
+    sub_dir.mkdir()
+    res2 = test_client.post("/api/projects/add", json={"path": str(sub_dir)})
+    assert res2.status_code == 200
+    assert res2.json()["status"] == "added"
+
+
+def test_ui_file_operations_and_search_api(test_client: TestClient, tmp_path: Path) -> None:
+    """Verify file creation, saving, renaming, deleting, and searching."""
+    # Create directory
+    res_dir = test_client.post("/api/directory/create", json={"path": "src/utils"})
+    assert res_dir.status_code == 200
+
+    # Create file
+    res_file = test_client.post("/api/file/create", json={"path": "src/utils/math.py", "content": "def square(x):\n    return x * x\n"})
+    assert res_file.status_code == 200
+
+    # Save file
+    res_save = test_client.post("/api/file/save", json={"path": "src/utils/math.py", "content": "def square(x):\n    return x ** 2\n"})
+    assert res_save.status_code == 200
+
+    # Read back
+    res_read = test_client.get("/api/file?path=src/utils/math.py")
+    assert res_read.status_code == 200
+    assert "return x ** 2" in res_read.json()["content"]
+
+    # Search
+    res_search = test_client.get("/api/search?q=square")
+    assert res_search.status_code == 200
+    search_data = res_search.json()
+    assert any("math.py" in f for f in search_data["files"]) or len(search_data["code_matches"]) > 0
+
+    # Rename
+    res_rename = test_client.post("/api/file/rename", json={"source": "src/utils/math.py", "target": "src/utils/calc.py"})
+    assert res_rename.status_code == 200
+
+    # Delete
+    res_del = test_client.delete("/api/file?path=src/utils/calc.py")
+    assert res_del.status_code == 200

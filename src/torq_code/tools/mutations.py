@@ -238,3 +238,200 @@ class ApplyPatchTool(ToolHandler):
             )
         except Exception as e:
             return ToolResult(success=False, output="", error=str(e))
+
+
+class EditFileTool(ToolHandler):
+    """Tool to edit an existing file by replacing a unique target text block with replacement text."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="edit_file",
+            description="Replace exact target text with replacement text in an existing file. Preserves all surrounding code.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the file to edit.",
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "The exact character sequence to replace, including whitespace.",
+                    },
+                    "replacement": {
+                        "type": "string",
+                        "description": "The content to replace the target with.",
+                    },
+                },
+                "required": ["path", "target", "replacement"],
+            },
+            permission=PermissionCategory.CONTROLLED_WRITE,
+            requires_approval=True,
+            is_safe_to_retry=True,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        rel_path = arguments.get("path", "")
+        target = arguments.get("target") or arguments.get("target_content", "")
+        replacement = arguments.get("replacement") or arguments.get("replacement_content", "")
+
+        patch_tool = ApplyPatchTool()
+        return await patch_tool.execute(
+            {
+                "path": rel_path,
+                "target_content": target,
+                "replacement_content": replacement,
+            },
+            workspace_root=workspace_root,
+        )
+
+
+class RenameFileTool(ToolHandler):
+    """Tool to safely rename or move a file/directory within workspace."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="rename_file",
+            description="Rename or move a file or directory within the workspace boundaries.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "source_path": {
+                        "type": "string",
+                        "description": "Current relative path of the file or directory.",
+                    },
+                    "target_path": {
+                        "type": "string",
+                        "description": "New relative path of the file or directory.",
+                    },
+                },
+                "required": ["source_path", "target_path"],
+            },
+            permission=PermissionCategory.CONTROLLED_WRITE,
+            requires_approval=True,
+            is_safe_to_retry=False,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        src_rel = arguments.get("source_path", "")
+        dst_rel = arguments.get("target_path", "")
+
+        if not src_rel or not dst_rel:
+            return ToolResult(success=False, output="", error="source_path and target_path are required.")
+
+        try:
+            src = validate_workspace_access(workspace_root, src_rel)
+            dst = resolve_safe_path(workspace_root, dst_rel)
+
+            if not src.exists():
+                return ToolResult(success=False, output="", error=f"Source path '{src_rel}' does not exist.")
+            if dst.exists():
+                return ToolResult(success=False, output="", error=f"Target path '{dst_rel}' already exists.")
+
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+
+            return ToolResult(
+                success=True,
+                output=f"Successfully renamed '{src_rel}' to '{dst_rel}'.",
+                artifacts=[dst_rel],
+            )
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))
+
+
+class CreateDirectoryTool(ToolHandler):
+    """Tool to create a directory in the workspace."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="create_directory",
+            description="Create a directory and any necessary parent directories inside the workspace.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative directory path to create.",
+                    },
+                },
+                "required": ["path"],
+            },
+            permission=PermissionCategory.CONTROLLED_WRITE,
+            requires_approval=False,
+            is_safe_to_retry=True,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        rel_path = arguments.get("path", "")
+        if not rel_path:
+            return ToolResult(success=False, output="", error="path is required.")
+
+        try:
+            target = resolve_safe_path(workspace_root, rel_path)
+            target.mkdir(parents=True, exist_ok=True)
+            return ToolResult(
+                success=True,
+                output=f"Successfully created directory '{rel_path}'.",
+                artifacts=[rel_path],
+            )
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))
+
+
+class DeleteFileTool(ToolHandler):
+    """Tool to safely delete a file or directory within workspace."""
+
+    def get_metadata(self) -> ToolMetadata:
+        return ToolMetadata(
+            name="delete_file",
+            description="Delete a file or empty directory in the workspace. Requires human approval.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of file or directory to delete.",
+                    },
+                    "recursive": {
+                        "type": "boolean",
+                        "description": "If deleting a non-empty directory, set to true.",
+                        "default": False,
+                    },
+                },
+                "required": ["path"],
+            },
+            permission=PermissionCategory.DANGEROUS,
+            requires_approval=True,
+            is_safe_to_retry=False,
+        )
+
+    async def execute(self, arguments: dict[str, Any], workspace_root: str) -> ToolResult:
+        rel_path = arguments.get("path", "")
+        recursive = arguments.get("recursive", False)
+
+        if not rel_path or rel_path in (".", "/", "\\"):
+            return ToolResult(success=False, output="", error="Cannot delete the workspace root.")
+
+        try:
+            import shutil
+
+            target = validate_workspace_access(workspace_root, rel_path)
+            if not target.exists():
+                return ToolResult(success=False, output="", error=f"Path '{rel_path}' does not exist.")
+
+            if target.is_dir():
+                if recursive:
+                    shutil.rmtree(target)
+                else:
+                    target.rmdir()
+            else:
+                target.unlink()
+
+            return ToolResult(
+                success=True,
+                output=f"Successfully deleted '{rel_path}'.",
+                artifacts=[rel_path],
+            )
+        except Exception as e:
+            return ToolResult(success=False, output="", error=str(e))

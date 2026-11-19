@@ -19,7 +19,7 @@ from torq_code.config import ProviderName, Settings
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.tools.registry import create_default_registry
-from torq_code.workspace import get_workspace_tree, validate_workspace_access
+from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,45 @@ class ModelSelectRequest(BaseModel):
     """Request to change active primary model provider."""
 
     provider: str
+
+
+class FileCreateRequest(BaseModel):
+    """Request to create a new file."""
+
+    path: str
+    content: str = ""
+
+
+class DirectoryCreateRequest(BaseModel):
+    """Request to create a new directory."""
+
+    path: str
+
+
+class FileRenameRequest(BaseModel):
+    """Request to rename a file or directory."""
+
+    source: str
+    target: str
+
+
+class FileSaveRequest(BaseModel):
+    """Request to save edited file content."""
+
+    path: str
+    content: str
+
+
+class ProjectAddRequest(BaseModel):
+    """Request to add a project path."""
+
+    path: str
+
+
+class ProjectRemoveRequest(BaseModel):
+    """Request to remove a project from recent list."""
+
+    path: str
 
 
 def _get_git_info(workspace_dir: str) -> dict[str, Any]:
@@ -210,6 +249,63 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             },
         }
 
+    @app.get("/api/projects")
+    async def get_projects() -> dict[str, Any]:
+        """Return list of registered/recent projects with active status and git info."""
+        active_ws = state_store["ws_root"]
+        projects = []
+        for p in state_store["recent_workspaces"]:
+            p_path = Path(p)
+            git_info = _get_git_info(p) if p_path.exists() and p_path.is_dir() else {"is_git": False, "branch": "local"}
+            projects.append({
+                "name": p_path.name,
+                "path": str(p),
+                "is_active": str(p) == active_ws,
+                "git_branch": git_info.get("branch", "local"),
+                "exists": p_path.exists() and p_path.is_dir(),
+            })
+        return {
+            "projects": projects,
+            "active_project": Path(active_ws).name,
+            "active_workspace": active_ws,
+        }
+
+    @app.post("/api/projects/add")
+    async def add_project(req: ProjectAddRequest) -> dict[str, Any]:
+        """Add a project folder and switch to it."""
+        target = Path(req.path).resolve()
+        if not target.exists() or not target.is_dir():
+            raise HTTPException(status_code=400, detail=f"Directory '{req.path}' does not exist.")
+
+        target_str = str(target)
+        if target_str not in state_store["recent_workspaces"]:
+            state_store["recent_workspaces"].insert(0, target_str)
+        else:
+            state_store["recent_workspaces"].remove(target_str)
+            state_store["recent_workspaces"].insert(0, target_str)
+
+        state_store["ws_root"] = target_str
+        return {
+            "status": "added",
+            "active_project": target.name,
+            "active_workspace": target_str,
+            "git": _get_git_info(target_str),
+        }
+
+    @app.delete("/api/projects")
+    async def remove_project(req: ProjectRemoveRequest) -> dict[str, Any]:
+        """Remove a project from recent list without deleting any files on disk."""
+        target_str = str(Path(req.path).resolve())
+        if target_str in state_store["recent_workspaces"]:
+            if len(state_store["recent_workspaces"]) > 1:
+                state_store["recent_workspaces"].remove(target_str)
+                if state_store["ws_root"] == target_str:
+                    state_store["ws_root"] = state_store["recent_workspaces"][0]
+                return {"status": "removed", "active_workspace": state_store["ws_root"]}
+            else:
+                return {"status": "ignored", "message": "Cannot remove the only registered project."}
+        raise HTTPException(status_code=404, detail="Project not in recent list.")
+
     @app.get("/api/workspace")
     async def get_workspace_files() -> dict[str, Any]:
         """Return file list in workspace."""
@@ -317,6 +413,118 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             return {"path": path, "content": content}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/file/create")
+    async def create_file_endpoint(req: FileCreateRequest) -> dict[str, Any]:
+        """Create a new file in workspace."""
+        try:
+            target = resolve_safe_path(state_store["ws_root"], req.path)
+            if target.exists():
+                raise HTTPException(status_code=400, detail=f"File '{req.path}' already exists.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(req.content, encoding="utf-8")
+            return {"status": "created", "path": req.path}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/directory/create")
+    async def create_directory_endpoint(req: DirectoryCreateRequest) -> dict[str, Any]:
+        """Create a new directory in workspace."""
+        try:
+            target = resolve_safe_path(state_store["ws_root"], req.path)
+            target.mkdir(parents=True, exist_ok=True)
+            return {"status": "created", "path": req.path}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/file/rename")
+    async def rename_file_endpoint(req: FileRenameRequest) -> dict[str, Any]:
+        """Rename or move a file or directory within workspace."""
+        try:
+            src = validate_workspace_access(state_store["ws_root"], req.source)
+            dst = resolve_safe_path(state_store["ws_root"], req.target)
+            if not src.exists():
+                raise HTTPException(status_code=404, detail=f"Source '{req.source}' not found.")
+            if dst.exists():
+                raise HTTPException(status_code=400, detail=f"Target '{req.target}' already exists.")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+            return {"status": "renamed", "source": req.source, "target": req.target}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/api/file")
+    async def delete_file_endpoint(path: str = Query(..., description="Relative path to delete")) -> dict[str, Any]:
+        """Delete a file or directory safely in workspace."""
+        if not path or path in (".", "/", "\\"):
+            raise HTTPException(status_code=400, detail="Cannot delete workspace root.")
+        try:
+            import shutil
+            target = validate_workspace_access(state_store["ws_root"], path)
+            if not target.exists():
+                raise HTTPException(status_code=404, detail="Path not found.")
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            return {"status": "deleted", "path": path}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/file/save")
+    async def save_file_endpoint(req: FileSaveRequest) -> dict[str, Any]:
+        """Save updated file content."""
+        try:
+            target = validate_workspace_access(state_store["ws_root"], req.path)
+            target.write_text(req.content, encoding="utf-8")
+            return {"status": "saved", "path": req.path}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/api/search")
+    async def search_endpoint(q: str = Query(..., description="Search query string")) -> dict[str, Any]:
+        """Search file names and code content within workspace."""
+        import fnmatch
+        import os
+        from torq_code.workspace import is_excluded_dir, is_secret_path
+        ws_root = Path(state_store["ws_root"])
+        file_matches = []
+        code_matches = []
+        q_lower = q.lower()
+
+        for root_dir, dirs, files in os.walk(ws_root):
+            dirs[:] = [d for d in dirs if not is_excluded_dir(d)]
+            for filename in files:
+                filepath = Path(root_dir) / filename
+                if is_secret_path(filepath):
+                    continue
+                try:
+                    rel = str(filepath.relative_to(ws_root)).replace("\\", "/")
+                    if q_lower in filename.lower() or fnmatch.fnmatch(filename.lower(), f"*{q_lower}*"):
+                        file_matches.append(rel)
+
+                    content = filepath.read_text(encoding="utf-8", errors="replace")
+                    for line_num, line in enumerate(content.splitlines(), 1):
+                        if q_lower in line.lower():
+                            code_matches.append({
+                                "file": rel,
+                                "line": line_num,
+                                "text": line.strip()[:160]
+                            })
+                            if len(code_matches) >= 30:
+                                break
+                except Exception:
+                    continue
+                if len(file_matches) >= 20 and len(code_matches) >= 30:
+                    break
+            if len(file_matches) >= 20 and len(code_matches) >= 30:
+                break
+
+        return {
+            "query": q,
+            "files": file_matches[:20],
+            "code_matches": code_matches[:30],
+        }
 
     @app.get("/api/sessions")
     async def get_sessions() -> dict[str, Any]:
