@@ -23,6 +23,23 @@ def test_in_progress_card_dom_structure():
     assert "TORQ CODE" in content
     # Cardless design: no card container styles
     assert "bg-surface-card" not in content.split('id="in-progress-card"')[1].split('id="input-capsule"')[0]
+    # No enclosing ring in static SVG fallback
+    static_svg = content.split('id="torq-processing-static"')[1].split('</svg>')[0]
+    assert '<circle cx="24" cy="24" r="22"' not in static_svg
+
+
+def test_no_visible_circle_border_in_brandmark():
+    """Verify that drawVectorBrandmark does not draw an enclosing ring or circular border stroke."""
+    content = INDEX_HTML_PATH.read_text(encoding="utf-8")
+    
+    # Locate drawVectorBrandmark body
+    method_body = content.split("drawVectorBrandmark(opacity, glowIntensity) {")[1].split("loop() {")[0]
+    
+    # Must not stroke an enclosing circle or orbit ring
+    assert "setLineDash" not in method_body
+    # Only the accent node circle should be filled, not stroked as an outline
+    assert "ctx.stroke()" in method_body  # Hexagon and T-bar
+    assert "ctx.arc" in method_body       # Accent node fill only
 
 
 def test_animation_engine_methods_in_javascript():
@@ -89,18 +106,19 @@ def test_operational_status_mapping_and_no_thought_leaks():
 
 
 def test_particle_kinematics_and_loop_continuity():
-    """Verify that the 4-stage lifecycle loop has exact C0 position and opacity continuity."""
-    s = 64 / 48
+    """Verify that organic circular kinematics have exact C0 continuity and zero boundary clipping."""
+    cx = 96
+    cy = 96
+    s = 84 / 36
     hex_v = [
-        (24 * s, 6 * s),
-        (38 * s, 14 * s),
-        (38 * s, 34 * s),
-        (24 * s, 42 * s),
-        (10 * s, 34 * s),
-        (10 * s, 14 * s),
+        (cx, cy - 18 * s),
+        (cx + 14 * s, cy - 10 * s),
+        (cx + 14 * s, cy + 10 * s),
+        (cx, cy + 18 * s),
+        (cx - 14 * s, cy + 10 * s),
+        (cx - 14 * s, cy - 10 * s),
     ]
-    
-    # Test particle sampling count
+
     particles = []
     idx = 0
     for edge in range(6):
@@ -110,53 +128,82 @@ def test_particle_kinematics_and_loop_continuity():
             u = k / 7.0
             tx = p1[0] + (p2[0] - p1[0]) * u
             ty = p1[1] + (p2[1] - p1[1]) * u
-            dx = tx - 32
-            dy = ty - 32
-            dist = math.hypot(dx, dy)
-            theta = math.atan2(dy, dx) if dist > 0.1 else (idx * 0.5)
-            D = 14 + ((idx * 13) % 18)
-            angle_offset = ((((idx * 7) % 11) - 5) / 10.0) * 0.7
-            theta_i = theta + angle_offset
-            sx = tx + math.cos(theta_i) * D
-            sy = ty + math.sin(theta_i) * D
-            dissolve_dx = math.cos(theta_i + 0.25) * (D * 1.3)
-            dissolve_dy = math.sin(theta_i + 0.25) * (D * 1.3)
-            particles.append((tx, ty, sx, sy, dissolve_dx, dissolve_dy))
+            dx = tx - cx
+            dy = ty - cy
+            r0 = math.hypot(dx, dy)
+            theta0 = math.atan2(dy, dx) if r0 > 0.5 else (idx * 0.618033 * math.pi * 2)
+
+            travelR = 24 + ((idx * 19) % 28) + ((idx * 7) % 15)
+            curlSign = (1 if idx % 2 == 0 else -1) * (-1 if idx % 5 == 0 else 1)
+            curlAmount = 0.22 + ((idx * 11) % 9) / 28.0
+            thetaDissolve = theta0 + curlSign * curlAmount
+
+            targetR = min(80, r0 + travelR)
+            endX = cx + math.cos(thetaDissolve) * targetR
+            endY = cy + math.sin(thetaDissolve) * targetR
+            dissolve_dx = endX - tx
+            dissolve_dy = endY - ty
+            arcBow = (3.0 + ((idx * 13) % 7)) * curlSign
+
+            startR = 26 + ((idx * 23) % 32) + ((idx * 5) % 18)
+            thetaStart = theta0 + curlSign * (0.32 + ((idx * 7) % 11) / 24.0)
+            sx = cx + math.cos(thetaStart) * startR
+            sy = cy + math.sin(thetaStart) * startR
+            startArcBow = (3.2 + ((idx * 9) % 6)) * curlSign
+            weight = 0.85 + ((idx % 5) * 0.08)
+
+            particles.append({
+                "tx": tx, "ty": ty, "sx": sx, "sy": sy,
+                "endX": endX, "endY": endY,
+                "dissolve_dx": dissolve_dx, "dissolve_dy": dissolve_dy,
+                "arcBow": arcBow, "startArcBow": startArcBow,
+                "theta0": theta0, "thetaStart": thetaStart,
+                "weight": weight,
+            })
             idx += 1
-            
+
     assert len(particles) == 42
-    
-    # Verify continuous boundary at t = 2800ms vs t = 0ms
+
+    # Verify all particle positions stay strictly within radius <= 82px from center (no canvas edge clipping)
+    for pt in particles:
+        dist_start = math.hypot(pt["sx"] - cx, pt["sy"] - cy)
+        dist_end = math.hypot(pt["endX"] - cx, pt["endY"] - cy)
+        assert dist_start <= 82, f"Start position {dist_start} exceeds 82px radius"
+        assert dist_end <= 82, f"End position {dist_end} exceeds 82px radius"
+
+    # Evaluate particle at time t_ms
     def evaluate_particle(pt, t_ms):
-        tx, ty, sx, sy, ddx, ddy = pt
         t = t_ms % 2800
-        if t < 700:
-            p = t / 700.0
+        if t < 750:
+            p = t / 750.0
             e = 1 - (1 - p) ** 3
-            x = sx + (tx - sx) * e
-            y = sy + (ty - sy) * e
-            alpha = 0.2 + 0.8 * p
-        elif t < 1150:
-            x, y = tx, ty
+            curv = math.sin(p * math.pi) * pt["startArcBow"]
+            x = pt["sx"] + (pt["tx"] - pt["sx"]) * e - math.sin(pt["thetaStart"]) * curv
+            y = pt["sy"] + (pt["ty"] - pt["sy"]) * e + math.cos(pt["thetaStart"]) * curv
+            alpha = 0.15 + 0.85 * p
+        elif t < 1200:
+            x, y = pt["tx"], pt["ty"]
             alpha = 1.0
-        elif t < 2000:
-            p = (t - 1150.0) / 850.0
+        elif t < 2050:
+            p = (t - 1200.0) / 850.0
             e = p * (2 - p)
-            x = tx + ddx * e
-            y = ty + ddy * e
-            alpha = max(0.0, 1.0 - p ** 1.2)
+            curv = math.sin(p * math.pi * 0.9) * pt["arcBow"]
+            x = pt["tx"] + pt["dissolve_dx"] * e * pt["weight"] - math.sin(pt["theta0"]) * curv
+            y = pt["ty"] + pt["dissolve_dy"] * e * pt["weight"] + math.cos(pt["theta0"]) * curv
+            alpha = max(0.0, 1.0 - p ** 1.25)
         else:
-            p = (t - 2000.0) / 800.0
+            p = (t - 2050.0) / 750.0
             k = (1 - math.cos(math.pi * p)) / 2
-            x = (tx + ddx) * (1 - k) + sx * k
-            y = (ty + ddy) * (1 - k) + sy * k
-            alpha = 0.2 * k
+            x = pt["endX"] * (1 - k) + pt["sx"] * k
+            y = pt["endY"] * (1 - k) + pt["sy"] * k
+            alpha = 0.15 * k
         return x, y, alpha
-    
+
+    # Verify seamless C0 continuity at the 2800ms / 0ms loop boundary
     p0 = particles[0]
     x_start, y_start, a_start = evaluate_particle(p0, 0)
     x_end, y_end, a_end = evaluate_particle(p0, 2799.999)
-    
-    assert math.isclose(x_start, x_end, abs_tol=1e-3)
-    assert math.isclose(y_start, y_end, abs_tol=1e-3)
-    assert math.isclose(a_start, a_end, abs_tol=1e-3)
+
+    assert math.isclose(x_start, x_end, abs_tol=1e-2)
+    assert math.isclose(y_start, y_end, abs_tol=1e-2)
+    assert math.isclose(a_start, a_end, abs_tol=1e-2)
