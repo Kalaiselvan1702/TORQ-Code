@@ -128,9 +128,17 @@ class ReadFileTool(ToolHandler):
         try:
             resolved = validate_workspace_access(workspace_root, rel_path)
 
+            if not resolved.exists():
+                return ToolResult(
+                    success=False, output="", error=f"File '{rel_path}' does not exist in workspace."
+                )
+            if resolved.is_dir():
+                return ToolResult(
+                    success=False, output="", error=f"'{rel_path}' is a directory, not a file."
+                )
             if not resolved.is_file():
                 return ToolResult(
-                    success=False, output="", error=f"'{rel_path}' is not a file"
+                    success=False, output="", error=f"'{rel_path}' is not a file."
                 )
 
             content = resolved.read_text(encoding="utf-8", errors="replace")

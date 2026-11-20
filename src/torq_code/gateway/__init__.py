@@ -98,6 +98,10 @@ class InferenceResponse(BaseModel):
     latency_ms: float | None = None
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     safe_diagnostics: dict[str, str] = Field(default_factory=dict)
+    requested_provider: str | None = None
+    requested_model: str | None = None
+    fallback_used: bool = False
+    fallback_reason: str | None = None
 
     @property
     def has_tool_calls(self) -> bool:

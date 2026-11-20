@@ -61,12 +61,84 @@ BINARY_EXTENSIONS: set[str] = {
 }
 
 
+def canonicalize_workspace_path(workspace_root: str, path_input: str) -> str:
+    """Return a normalized, forward-slash workspace-relative path string.
+
+    Authoritative resolver for:
+    - Relative paths: 'calculator/cli.py', './calculator/cli.py'
+    - Windows backslashes: 'calculator\\cli.py'
+    - Windows absolute paths: 'E:\\Aiver\\TORQ\\SampleTest1\\calculator\\cli.py'
+    - Snapshot paths: 'E:\\Aiver\\TORQ\\SampleTest1\\.torq\\snapshots\\run-001\\calculator\\cli.py'
+    - Redundant slashes and dot prefixes: './/calculator/cli.py'
+    
+    Returns clean canonical relative path like 'calculator/cli.py'.
+    Never confuses 'calculator.py', 'calculator/cli.py', and 'calculator/core.py'.
+    """
+    if not path_input:
+        return ""
+
+    clean = str(path_input).strip().strip("'\"")
+    clean_norm = clean.replace("\\", "/")
+
+    if clean_norm in ("", ".", "/"):
+        return "."
+
+    ws_path = Path(workspace_root).resolve()
+    ws_str = str(ws_path).replace("\\", "/").rstrip("/")
+
+    # Check if workspace_root is inside an isolated snapshot (.torq/snapshots/<run_id>)
+    project_root_str: str | None = None
+    if ".torq/snapshots" in ws_str:
+        idx = ws_str.find("/.torq/snapshots")
+        if idx != -1:
+            project_root_str = ws_str[:idx]
+
+    # 1. Path starts with workspace root (e.g. inside snapshot or real root)
+    if clean_norm.lower().startswith(ws_str.lower() + "/"):
+        rel = clean_norm[len(ws_str) + 1:]
+        if rel.startswith(".torq/snapshots/"):
+            parts = rel.split("/", 3)
+            if len(parts) >= 4:
+                rel = parts[3]
+        return rel.lstrip("/").rstrip("/")
+
+    # 2. Path starts with parent project root (when executing in a snapshot)
+    if project_root_str and clean_norm.lower().startswith(project_root_str.lower() + "/"):
+        rel = clean_norm[len(project_root_str) + 1:]
+        if rel.startswith(".torq/snapshots/"):
+            parts = rel.split("/", 3)
+            if len(parts) >= 4:
+                rel = parts[3]
+        return rel.lstrip("/").rstrip("/")
+
+    # 3. Path starts with .torq/snapshots/
+    if clean_norm.startswith(".torq/snapshots/"):
+        parts = clean_norm.split("/", 3)
+        if len(parts) >= 4:
+            clean_norm = parts[3]
+
+    # 3. Path starts with project directory name (e.g. 'SampleTest1/calculator/cli.py')
+    ws_name = ws_path.name
+    if project_root_str:
+        ws_name = Path(project_root_str).name
+    if clean_norm.lower().startswith(ws_name.lower() + "/"):
+        rel = clean_norm[len(ws_name) + 1:]
+        return rel.lstrip("/").rstrip("/")
+
+    # 4. Handle leading ./ or /
+    while clean_norm.startswith("./"):
+        clean_norm = clean_norm[2:]
+    clean_norm = clean_norm.lstrip("/").rstrip("/")
+
+    return clean_norm
+
+
 def resolve_safe_path(workspace_root: str, relative_path: str) -> Path:
-    """Resolve a relative path safely within the workspace.
+    """Resolve a relative or absolute path safely within the workspace.
 
     Args:
         workspace_root: Canonical absolute path to workspace root.
-        relative_path: Path relative to workspace root.
+        relative_path: Path relative or absolute to workspace root.
 
     Returns:
         Resolved absolute path guaranteed to be within workspace.
@@ -75,15 +147,32 @@ def resolve_safe_path(workspace_root: str, relative_path: str) -> Path:
         PathTraversalError: If the path would escape the workspace.
     """
     root = Path(workspace_root).resolve()
-    target = (root / relative_path).resolve()
+    canonical_rel = canonicalize_workspace_path(workspace_root, relative_path)
+
+    if canonical_rel == ".":
+        return root
+
+    # Strict traversal check on canonical segments
+    parts = canonical_rel.split("/")
+    depth = 0
+    for part in parts:
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                raise PathTraversalError(
+                    f"Path '{relative_path}' resolves outside workspace boundary. Traversal blocked."
+                )
+        elif part and part != ".":
+            depth += 1
+
+    target = (root / canonical_rel).resolve()
 
     # Check the resolved path is under the workspace root
     try:
         target.relative_to(root)
     except ValueError:
         raise PathTraversalError(
-            f"Path '{relative_path}' resolves outside workspace boundary. "
-            f"Traversal blocked."
+            f"Path '{relative_path}' resolves outside workspace boundary. Traversal blocked."
         )
 
     return target

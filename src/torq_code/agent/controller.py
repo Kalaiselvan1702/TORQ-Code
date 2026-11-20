@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
+import uuid
 from typing import Any, Callable, Optional
 
 from torq_code.agent.action_protocol import (
@@ -25,6 +27,7 @@ from torq_code.agent.action_protocol import (
 )
 from torq_code.agent.checklist import ChecklistTask, ExecutionPlanTracker, TaskStatus, clean_markdown_text
 from torq_code.agent.checkpoint import RunCheckpoint, RunCheckpointManager
+from torq_code.agent.constraints import TaskConstraints, extract_task_constraints
 from torq_code.agent.events import RunEventBroadcaster
 from torq_code.agent.memory import (
     CommonKnowledgeBase,
@@ -54,6 +57,7 @@ from torq_code.gateway import (
 )
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.tools.registry import ToolRegistry
+from torq_code.workspace import canonicalize_workspace_path
 from torq_code.workspace.snapshot import WorkspaceSnapshotManager
 
 logger = logging.getLogger(__name__)
@@ -101,11 +105,15 @@ Your mission is to autonomously inspect the workspace, make controlled code modi
 
 Operating Guidelines for AGENT MODE:
 1. You have full access to registered tools for workspace inspection, searching, file modifications, and sandboxed test execution.
-2. Be decisive and action-oriented. Do NOT perform endless inspection loops. After 1 or 2 initial inspection calls to understand the layout, immediately proceed to create or modify code.
-3. If target files or tests do not exist yet, do NOT search for them repeatedly with `search_in_files` or `list_files`. Immediately create them using `create_file`.
+2. Be decisive and action-oriented. Do NOT perform endless inspection loops. After 1 or 2 initial inspection calls to understand the layout, immediately proceed to perform the requested modifications.
+3. STRICT CONSTRAINT COMPLIANCE:
+   - When the user asks to modify an existing file only or prohibits file creation (e.g. "Do not create any additional files"), you MUST NOT call `create_file` or invent extra files, test folders, or helper modules. Modify ONLY the requested target files using `edit_file` or `apply_patch`.
+   - When file creation is permitted or requested, create required modules and tests directly with `create_file`.
+   - Never confuse reference attachments with files to be created. Attached files are for reading/reference only.
 4. When executing an approved plan or implementing a feature:
-   - Identify the files that need to be created or modified.
-   - Use `create_file` to write the required packages, modules, entrypoints, and tests.
+   - Accurately resolve target files within the workspace.
+   - Use `edit_file` or `apply_patch` to update existing code cleanly.
+   - If permitted, use `create_file` to write necessary packages or tests.
    - Use `run_pytest` or `run_python_compile` in the Docker sandbox to verify your code.
 5. When cleaning up or deleting files and directories:
    - Use `delete_file` to delete an individual file.
@@ -184,6 +192,8 @@ class AgentController:
         session_id: str = "session-1",
         run_id: Optional[str] = None,
         resumed_checkpoint: Optional[RunCheckpoint] = None,
+        attached_files: Optional[list[Any]] = None,
+        constraints: Optional[TaskConstraints] = None,
     ) -> RunState:
         """Run the model-directed task execution loop with live events, checklist sync, and resumability."""
         broadcaster = RunEventBroadcaster.get_instance()
@@ -193,6 +203,7 @@ class AgentController:
             logger.info("Resuming execution from checkpoint %s (Iteration %d)", resumed_checkpoint.checkpoint_id, resumed_checkpoint.iteration)
             state = RunState(
                 run_id=resumed_checkpoint.run_id,
+                task_id=getattr(resumed_checkpoint, "task_id", f"task-{uuid.uuid4().hex[:8]}"),
                 task=resumed_checkpoint.original_task,
                 workspace_root=workspace_root,
                 mode=resumed_checkpoint.mode,
@@ -206,6 +217,7 @@ class AgentController:
             state.messages = [ConversationMessage.model_validate(m) for m in resumed_checkpoint.messages]
             state.changed_files = [FileChangeRecord.model_validate(f) for f in resumed_checkpoint.changed_files]
             checklist_tracker = ExecutionPlanTracker(tasks=[ChecklistTask.model_validate(t) for t in resumed_checkpoint.checklist])
+            active_constraints = constraints or extract_task_constraints(resumed_checkpoint.original_task, workspace_root, attached_files)
 
             completed_tasks = sum(1 for t in checklist_tracker.tasks if t.status == TaskStatus.COMPLETED)
             remaining_tasks = sum(1 for t in checklist_tracker.tasks if t.status != TaskStatus.COMPLETED)
@@ -216,6 +228,7 @@ class AgentController:
                 "agent.resumed",
                 {
                     "run_id": state.run_id,
+                    "task_id": state.task_id,
                     "completed_tasks": completed_tasks,
                     "remaining_tasks": remaining_tasks,
                 },
@@ -236,8 +249,10 @@ class AgentController:
             state.set_phase(RunPhase.RESUMING)
 
         else:
+            task_id = f"task-{uuid.uuid4().hex[:8]}"
             state = RunState(
-                run_id=run_id or f"run-{uuid.uuid4().hex[:8]}" if 'uuid' in dir() else (run_id or f"run-001"),
+                run_id=run_id or f"run-{uuid.uuid4().hex[:8]}",
+                task_id=task_id,
                 task=task,
                 workspace_root=workspace_root,
                 mode=mode,
@@ -245,10 +260,13 @@ class AgentController:
                 max_repair_attempts=self.settings.max_repair_attempts,
                 working_memory=initial_working_memory,
             )
-            if state.working_memory and mode != ExecutionMode.ASK:
-                state.working_memory.task_goal = task
-                state.working_memory.active_mode = mode
-            state.record_event(EventType.RUN_STARTED, {"task": task, "workspace": workspace_root, "mode": mode.value})
+            active_constraints = constraints or extract_task_constraints(task, workspace_root, attached_files)
+            if state.working_memory:
+                state.working_memory.task_id = task_id
+                if mode != ExecutionMode.ASK:
+                    state.working_memory.task_goal = task
+                    state.working_memory.active_mode = mode
+            state.record_event(EventType.RUN_STARTED, {"task": task, "task_id": task_id, "workspace": workspace_root, "mode": mode.value})
 
             # Initialize checklist tracker
             if state.working_memory and state.working_memory.approved_plan:
@@ -273,6 +291,9 @@ class AgentController:
                 sys_prompt = PLAN_SYSTEM_PROMPT
             else:
                 sys_prompt = AGENT_SYSTEM_PROMPT
+                constraint_block = active_constraints.to_system_prompt_block()
+                if constraint_block:
+                    sys_prompt = f"{sys_prompt}\n\n{constraint_block}"
 
             state.add_message(ConversationMessage(role=MessageRole.SYSTEM, content=sys_prompt))
 
@@ -319,7 +340,25 @@ class AgentController:
         broadcaster.publish_sync(
             state.run_id,
             "agent.started",
-            {"run_id": state.run_id, "mode": mode.value, "task": task},
+            {"run_id": state.run_id, "task_id": state.task_id, "mode": mode.value, "task": task},
+            session_id=session_id,
+        )
+        broadcaster.publish_sync(
+            state.run_id,
+            "task.created",
+            {
+                "run_id": state.run_id,
+                "task_id": state.task_id,
+                "mode": mode.value,
+                "task": task,
+                "constraints": active_constraints.model_dump(mode="json"),
+            },
+            session_id=session_id,
+        )
+        broadcaster.publish_sync(
+            state.run_id,
+            "checklist.created",
+            {"tasks": [t.model_dump(mode="json") for t in checklist_tracker.tasks]},
             session_id=session_id,
         )
         broadcaster.publish_sync(
@@ -419,10 +458,18 @@ class AgentController:
 
             state.active_provider = response.provider
             state.active_model = response.model
+            state.requested_provider = response.requested_provider or response.provider
+            state.requested_model = response.requested_model or response.model
+            state.fallback_used = response.fallback_used
+            state.fallback_reason = response.fallback_reason
 
             state.record_event(EventType.MODEL_RESPONSE, {
                 "provider": response.provider,
                 "model": response.model,
+                "requested_provider": state.requested_provider,
+                "requested_model": state.requested_model,
+                "fallback_used": state.fallback_used,
+                "fallback_reason": state.fallback_reason,
                 "kind": response.kind.value,
             })
 
@@ -443,6 +490,27 @@ class AgentController:
 
             # Process Action
             if isinstance(action, FinalResponseAction):
+                # Verify that target files were actually modified if constraints prohibit file creation
+                if mode == ExecutionMode.AGENT and active_constraints.target_files and not active_constraints.allow_file_creation:
+                    target_modified = any(
+                        any(
+                            canonicalize_workspace_path(exec_workspace_root, tf) == canonicalize_workspace_path(exec_workspace_root, cf.path)
+                            or Path(canonicalize_workspace_path(exec_workspace_root, tf)).name == Path(canonicalize_workspace_path(exec_workspace_root, cf.path)).name
+                            for tf in active_constraints.target_files
+                        )
+                        for cf in state.changed_files
+                    )
+                    if not target_modified and state.iteration < state.max_iterations:
+                        logger.warning("Agent attempted to finalize before modifying target file %s", active_constraints.target_files)
+                        state.add_message(ConversationMessage(
+                            role=MessageRole.USER,
+                            content=(
+                                f"You have not yet modified the required target file(s): {', '.join(active_constraints.target_files)}. "
+                                f"Please use edit_file or apply_patch to make the requested modifications before finalizing your response."
+                            ),
+                        ))
+                        continue
+
                 state.set_phase(RunPhase.COMPLETED)
                 state.final_report = action.summary
                 state.record_event(EventType.RUN_COMPLETED, {"summary": action.summary})
@@ -483,6 +551,18 @@ class AgentController:
                     "agent.completed",
                     {
                         "run_id": state.run_id,
+                        "task_id": state.task_id,
+                        "final_report": action.summary,
+                        "changed_files": [f.model_dump(mode="json") for f in state.changed_files],
+                    },
+                    session_id=session_id,
+                )
+                broadcaster.publish_sync(
+                    state.run_id,
+                    "task.completed",
+                    {
+                        "run_id": state.run_id,
+                        "task_id": state.task_id,
                         "final_report": action.summary,
                         "changed_files": [f.model_dump(mode="json") for f in state.changed_files],
                     },
@@ -546,6 +626,31 @@ class AgentController:
                     ))
                     continue
 
+                # Validate tool call against explicit Task Constraints
+                valid, constraint_err = active_constraints.validate_tool_call(action.tool_name, action.tool_arguments, exec_workspace_root)
+                if not valid:
+                    logger.warning("Task constraint violation: %s", constraint_err)
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "tool.failed",
+                        {"tool": action.tool_name, "error": constraint_err},
+                        session_id=session_id,
+                    )
+                    state.add_message(ConversationMessage(
+                        role=MessageRole.ASSISTANT,
+                        tool_calls=[ToolCallRequest(
+                            call_id=call_id,
+                            name=action.tool_name,
+                            arguments=action.tool_arguments,
+                        )],
+                    ))
+                    state.add_message(ConversationMessage(
+                        role=MessageRole.TOOL,
+                        tool_call_id=call_id,
+                        content=f"{constraint_err}. Please adhere strictly to user task constraints.",
+                    ))
+                    continue
+
                 # Notify checklist tracker of tool start
                 active_task = checklist_tracker.on_tool_started(action.tool_name, action.tool_arguments)
                 broadcaster.publish_sync(
@@ -558,6 +663,19 @@ class AgentController:
                     },
                     session_id=session_id,
                 )
+                broadcaster.publish_sync(
+                    state.run_id,
+                    "tool.started",
+                    {"tool": action.tool_name, "arguments": action.tool_arguments},
+                    session_id=session_id,
+                )
+                if active_task:
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "checklist.item.started",
+                        {"task": active_task.model_dump(mode="json")},
+                        session_id=session_id,
+                    )
 
                 # Check if approval is required
                 approved = False
@@ -664,6 +782,16 @@ class AgentController:
                                 )
                                 for t in checklist_tracker.tasks
                             ]
+                        for ut in updated_tasks:
+                            ev = "checklist.item.completed" if ut.status == TaskStatus.COMPLETED else (
+                                "checklist.item.failed" if ut.status == TaskStatus.FAILED else "checklist.item.updated"
+                            )
+                            broadcaster.publish_sync(
+                                state.run_id,
+                                ev,
+                                {"task": ut.model_dump(mode="json")},
+                                session_id=session_id,
+                            )
                         broadcaster.publish_sync(
                             state.run_id,
                             "checklist.updated",
@@ -681,14 +809,37 @@ class AgentController:
                         },
                         session_id=session_id,
                     )
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "tool.completed" if tool_result.success else "tool.failed",
+                        {
+                            "tool": action.tool_name,
+                            "success": tool_result.success,
+                            "artifacts": tool_result.artifacts,
+                            "error": tool_result.error if not tool_result.success else None,
+                        },
+                        session_id=session_id,
+                    )
 
                 except asyncio.CancelledError:
                     logger.info("Tool execution cancelled by asyncio.")
                     return _handle_interruption("asyncio_cancelled_in_tool")
                 except ToolError as e:
                     observation = f"Tool Error: {e}"
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "tool.failed",
+                        {"tool": action.tool_name, "error": str(e)},
+                        session_id=session_id,
+                    )
                 except Exception as e:
                     observation = f"Unexpected execution error: {type(e).__name__}: {e}"
+                    broadcaster.publish_sync(
+                        state.run_id,
+                        "tool.failed",
+                        {"tool": action.tool_name, "error": f"{type(e).__name__}: {e}"},
+                        session_id=session_id,
+                    )
 
                 if cancellation_token and cancellation_token.is_set():
                     return _handle_interruption("cancelled_after_tool")

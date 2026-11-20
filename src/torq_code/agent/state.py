@@ -101,6 +101,11 @@ class RunState(BaseModel):
     max_repair_attempts: int = 3
     active_provider: Optional[str] = None
     active_model: Optional[str] = None
+    requested_provider: Optional[str] = None
+    requested_model: Optional[str] = None
+    fallback_used: bool = False
+    fallback_reason: Optional[str] = None
+    task_id: Optional[str] = None
     working_memory: Optional[WorkingMemory] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -175,8 +180,10 @@ class RunState(BaseModel):
                 summary += f" ({line_count} diff lines)"
             self.working_memory.record_mutation(path, change_type, summary)
 
-    def save_to_disk(self, storage_dir: str = "runs") -> Path:
+    def save_to_disk(self, storage_dir: Optional[str] = None) -> Path:
         """Persist state to a JSON file for audits and session recovery."""
+        if storage_dir is None:
+            storage_dir = str(Path(self.workspace_root) / ".torq" / "runs")
         target_dir = Path(storage_dir) / self.run_id
         target_dir.mkdir(parents=True, exist_ok=True)
         file_path = target_dir / "state.json"

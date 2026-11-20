@@ -121,6 +121,7 @@ class WorkingMemory(BaseModel):
     mid-task model cascade switches.
     """
 
+    task_id: Optional[str] = None
     task_goal: str
     active_mode: ExecutionMode = ExecutionMode.AGENT
     approved_plan: Optional[str] = None
@@ -129,6 +130,7 @@ class WorkingMemory(BaseModel):
     mutations: list[MutationEntry] = Field(default_factory=list)
     verifications: list[VerificationEntry] = Field(default_factory=list)
     decisions: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     def add_fact(self, fact: str) -> None:
         """Add a discovered fact about the workspace if not already present."""

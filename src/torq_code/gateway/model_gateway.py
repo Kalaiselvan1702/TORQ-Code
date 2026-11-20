@@ -137,6 +137,17 @@ class ModelGateway:
                 )
 
                 # Success — establish stickiness
+                primary_provider = providers[0]
+                primary_model = self._providers[primary_provider].model_id
+                response.requested_provider = primary_provider.value
+                response.requested_model = primary_model
+
+                if provider_name != primary_provider:
+                    response.fallback_used = True
+                    response.fallback_reason = f"Failover from {primary_provider.value} ({last_error or 'unavailable'})"
+                else:
+                    response.fallback_used = False
+
                 if self._sticky_provider != provider_name:
                     from_name = self._sticky_provider.value if self._sticky_provider is not None else providers[0].value
                     if from_name != provider_name.value:

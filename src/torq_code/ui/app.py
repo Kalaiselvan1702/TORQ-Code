@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -51,6 +52,7 @@ class TaskRequest(BaseModel):
     mode: ExecutionMode = ExecutionMode.AGENT
     offline: bool = False
     preferred_provider: Optional[str] = None
+    preferred_model: Optional[str] = None
     max_iterations: int = 15
     attached_files: list[AttachedFile] = Field(default_factory=list)
 
@@ -203,18 +205,21 @@ def _pick_directory_native(initial_dir: Optional[str] = None) -> Optional[str]:
 
 def _get_git_info(workspace_dir: str) -> dict[str, Any]:
     """Retrieve current branch and available local branches safely."""
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         branch = subprocess.check_output(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=workspace_dir,
             text=True,
             stderr=subprocess.DEVNULL,
+            creationflags=flags,
         ).strip()
         branches_raw = subprocess.check_output(
             ["git", "branch", "--list", "--format=%(refname:short)"],
             cwd=workspace_dir,
             text=True,
             stderr=subprocess.DEVNULL,
+            creationflags=flags,
         ).split()
         return {
             "is_git": True,
@@ -256,6 +261,12 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         # Cleanup watcher on shutdown
         try:
             WorkspaceWatcher.get_instance().stop()
+        except Exception:
+            pass
+
+        # Cleanup background Ollama process if started by TORQ
+        try:
+            OllamaRuntimeManager.get_instance().stop_background_process()
         except Exception:
             pass
 
@@ -710,12 +721,14 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.post("/api/branch/switch")
     async def switch_branch(req: BranchSwitchRequest) -> dict[str, Any]:
         """Switch Git branch in active workspace."""
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         try:
             out = subprocess.check_output(
                 ["git", "checkout", req.branch],
                 cwd=state_store["ws_root"],
                 text=True,
                 stderr=subprocess.STDOUT,
+                creationflags=flags,
             )
             return {"status": "success", "branch": req.branch, "output": out.strip()}
         except subprocess.CalledProcessError as e:
@@ -1015,18 +1028,46 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def execute_task(req: TaskRequest) -> dict[str, Any]:
         """Execute a task via AgentController, updating session memory & common knowledge base."""
         task_settings = Settings()
-        
-        # Configure provider preference
+
+        # Ensure session exists in store immediately
+        if req.session_id not in sessions_store:
+            sessions_store[req.session_id] = {
+                "id": req.session_id,
+                "name": f"Session {len(sessions_store) + 1}",
+                "mode": req.mode.value,
+                "working_memory": None,
+                "history": [],
+                "task_history": [],
+            }
+
+        session = sessions_store[req.session_id]
+        session["mode"] = req.mode.value
+        kb = _get_knowledge_base()
+
+        # Configure model and provider preferences
+        if req.preferred_model:
+            model_lower = req.preferred_model.lower()
+            if "ollama" in model_lower or ":" in req.preferred_model:
+                task_settings.ollama_model = req.preferred_model
+            elif "groq" in model_lower or "llama-3.3" in model_lower or "openai/gpt-oss" in model_lower:
+                task_settings.groq_model = req.preferred_model
+            elif "gemini" in model_lower:
+                task_settings.gemini_model = req.preferred_model
+
         if req.offline or state_store.get("offline_only"):
             task_settings.model_provider_order = [ProviderName.OLLAMA]
         elif req.preferred_provider:
             pref = ProviderName(req.preferred_provider)
             order = [pref] + [p for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA] if p != pref]
             task_settings.model_provider_order = order
-        elif state_store["preferred_provider"]:
+        elif state_store.get("preferred_provider"):
             pref = ProviderName(state_store["preferred_provider"])
             order = [pref] + [p for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA] if p != pref]
             task_settings.model_provider_order = order
+
+        # Sync privacy settings
+        task_settings.allow_cloud_inference = state_store.get("allow_cloud_inference", True)
+        task_settings.allow_cloud_code_context = state_store.get("allow_cloud_code_context", True)
 
         # Check for natural language resume intent
         resumed_cp = None
@@ -1067,19 +1108,6 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         }
         state_store["active_run_id"] = run_id
 
-        # Ensure session exists in store
-        if req.session_id not in sessions_store:
-            sessions_store[req.session_id] = {
-                "id": req.session_id,
-                "name": f"Session {len(sessions_store) + 1}",
-                "mode": req.mode.value,
-                "working_memory": None,
-                "history": [],
-            }
-
-        session = sessions_store[req.session_id]
-        session["mode"] = req.mode.value
-
         # Format attachments if any
         full_task = req.task
         if req.attached_files:
@@ -1093,10 +1121,10 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 )
             full_task = "\n\n".join(attachment_blocks) + f"\n\nInstruction / Goal:\n{req.task}"
 
-        # Retrieve existing session working memory if any
+        # Retrieve existing session working memory or initialize clean task-scoped memory
         initial_wm: Optional[WorkingMemory] = None
         if req.mode == ExecutionMode.ASK:
-            # ASK mode uses existing session memory as read-only context without overwriting task goal
+            # ASK mode uses existing session memory as read-only context without overwriting task goal or adding mutation items
             if session.get("working_memory"):
                 try:
                     initial_wm = WorkingMemory.model_validate(session["working_memory"])
@@ -1110,13 +1138,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 except Exception:
                     initial_wm = None
         elif req.mode in (ExecutionMode.AGENT, ExecutionMode.PLAN):
-            # Starting a new independent Agent/Plan task: initialize clean task-scoped memory
+            # Starting a new independent Agent/Plan task: archive previous task memory into task_history
+            if session.get("working_memory"):
+                session.setdefault("task_history", []).append(session["working_memory"])
+            # Initialize fresh task-scoped memory
             initial_wm = WorkingMemory(
+                task_id=f"task-{uuid.uuid4().hex[:8]}",
                 task_goal=req.task,
                 active_mode=req.mode,
             )
 
-        kb = _get_knowledge_base()
         gateway = ModelGateway(task_settings)
         registry = create_default_registry()
 
@@ -1141,6 +1172,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 session_id=req.session_id,
                 run_id=run_id,
                 resumed_checkpoint=resumed_cp,
+                attached_files=req.attached_files,
             )
         except asyncio.CancelledError:
             logger.info("Task execution for run %s was interrupted/cancelled.", run_id)
@@ -1186,11 +1218,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
         response_payload = {
             "run_id": state.run_id,
+            "task_id": getattr(state, "task_id", None),
             "session_id": req.session_id,
             "mode": state.mode.value,
             "phase": state.phase.value,
+            "requested_provider": getattr(state, "requested_provider", state.active_provider),
+            "requested_model": getattr(state, "requested_model", state.active_model),
             "active_provider": state.active_provider,
             "active_model": state.active_model,
+            "fallback_used": getattr(state, "fallback_used", False),
+            "fallback_reason": getattr(state, "fallback_reason", ""),
             "final_report": state.final_report,
             "changed_files": [f.model_dump() for f in state.changed_files],
             "working_memory": state.working_memory.model_dump() if state.working_memory else None,
@@ -1331,8 +1368,9 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def open_in_ide() -> dict[str, Any]:
         """Attempt to launch current workspace in VS Code or default IDE."""
         ws_root = state_store["ws_root"]
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         try:
-            subprocess.Popen(["code", ws_root], shell=True)
+            subprocess.Popen(["code", ws_root], shell=True, creationflags=flags)
             return {"status": "ok", "message": f"Opened workspace in IDE: {ws_root}"}
         except Exception as e:
             logger.warning("Could not launch IDE directly: %s", e)

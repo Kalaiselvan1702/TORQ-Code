@@ -129,7 +129,7 @@ class ExecutionPlanTracker(BaseModel):
                     )
                     tracker.tasks.append(task)
                     order += 1
-                    if len(tracker.tasks) >= 12:
+                    if len(tracker.tasks) >= 50:
                         break
 
         # Fallback if no checklist items were found
@@ -155,8 +155,8 @@ class ExecutionPlanTracker(BaseModel):
                     task.start()
                     return task
                 # Test execution match
-                if tool_name in {"run_pytest", "run_python_compile"} and any(
-                    "test" in task.title.lower() or "verify" in task.title.lower() for _ in [1]
+                if tool_name in {"run_pytest", "run_python_compile"} and (
+                    "test" in task.title.lower() or "verify" in task.title.lower()
                 ):
                     task.start()
                     return task

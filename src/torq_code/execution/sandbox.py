@@ -18,6 +18,8 @@ import difflib
 import logging
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -156,10 +158,12 @@ class DockerSandboxManager:
             logger.info("Spawning sandbox container: %s", " ".join(docker_cmd[:6]))
 
             # Execute subprocess with timeout
+            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             proc = await asyncio.create_subprocess_exec(
                 *docker_cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                creationflags=flags,
             )
 
             try:

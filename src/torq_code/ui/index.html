@@ -1702,19 +1702,50 @@
         }
       } else if (ev.event_type === 'workspace.changes_approved' || ev.event_type === 'workspace.changes_discarded') {
         fetchFiles(false);
-      } else if (ev.event_type === 'checklist.updated') {
+      } else if (ev.event_type === 'checklist.updated' || ev.event_type === 'checklist.created') {
         if (ev.data && ev.data.tasks) {
           appState.activeChecklist = ev.data.tasks;
-          updateMemoryDrawer({
+          const currentWm = appState.latestWorkingMemory ? { ...appState.latestWorkingMemory } : {
             task_goal: $('wm-goal').textContent,
-            plan_steps: ev.data.tasks.map(t => ({
-              description: t.title,
-              status: t.status,
-            })),
             workspace_facts: [],
             mutations: [],
             verifications: [],
-          });
+          };
+          currentWm.plan_steps = ev.data.tasks.map(t => ({
+            description: t.title,
+            status: t.status,
+          }));
+          updateMemoryDrawer(currentWm);
+        }
+      } else if (ev.event_type === 'checklist.item.started' || ev.event_type === 'checklist.item.completed' || ev.event_type === 'checklist.item.failed') {
+        if (ev.data && ev.data.task && appState.activeChecklist) {
+          const t = ev.data.task;
+          const idx = appState.activeChecklist.findIndex(item => item.task_id === t.task_id || item.order === t.order);
+          if (idx !== -1) {
+            appState.activeChecklist[idx] = t;
+          } else {
+            appState.activeChecklist.push(t);
+          }
+          const currentWm = appState.latestWorkingMemory ? { ...appState.latestWorkingMemory } : {
+            task_goal: $('wm-goal').textContent,
+            workspace_facts: [],
+            mutations: [],
+            verifications: [],
+          };
+          currentWm.plan_steps = appState.activeChecklist.map(item => ({
+            description: item.title,
+            status: item.status,
+          }));
+          updateMemoryDrawer(currentWm);
+        }
+      } else if (ev.event_type === 'task.created') {
+        if (ev.data && ev.data.task) {
+          $('wm-goal').textContent = ev.data.task;
+        }
+      } else if (ev.event_type === 'tool.started') {
+        const statusEl = $('progress-status-text');
+        if (statusEl && ev.data) {
+          statusEl.textContent = `Running ${ev.data.tool}...`;
         }
       } else if (ev.event_type === 'agent.completed' || ev.event_type === 'agent.paused') {
         if (appState.activeEventSource) {
@@ -1819,7 +1850,13 @@
               <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#9BB8D5" stroke-width="2"/>
             </svg>
             <span class="font-medium text-text-primary">TORQ CODE</span>
-            <span class="text-[10px] text-text-muted font-mono">(${response.active_model || 'Local'})</span>
+            ${response.fallback_used ? `
+              <span class="text-[10px] text-accent-amber font-mono bg-accent-amber/10 px-1.5 py-0.5 rounded border border-accent-amber/20" title="Fallback from ${escapeHtml(response.requested_model || 'Primary')}: ${escapeHtml(response.fallback_reason || '')}">
+                ${escapeHtml(response.requested_model || 'Primary')} → Fallback: ${escapeHtml(response.active_model || 'Local')}
+              </span>
+            ` : `
+              <span class="text-[10px] text-text-muted font-mono">(${escapeHtml(response.active_model || 'Local')})</span>
+            `}
             <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-text-secondary uppercase font-mono">${response.mode || 'agent'}</span>
           </div>
           <button onclick="copyReply(this)" class="hover:text-white transition flex items-center space-x-1 text-[11px]">
@@ -2028,6 +2065,8 @@
           task: task,
           mode: appState.activeMode,
           offline: offline,
+          preferred_provider: appState.selectedProvider,
+          preferred_model: appState.selectedModelName,
           attached_files: currentFiles,
         };
 
@@ -2106,6 +2145,7 @@
     // Working Memory & Knowledge Base
     function updateMemoryDrawer(wm) {
       if (!wm) return;
+      appState.latestWorkingMemory = wm;
       $('wm-goal').textContent = wm.task_goal || 'N/A';
       
       const factsList = $('wm-facts-list');
@@ -2770,6 +2810,9 @@
     }
 
     function selectProvider(providerId, displayName) {
+      appState.selectedProvider = providerId;
+      appState.selectedModelName = displayName;
+
       // 1. Immediate UI update with 0ms delay
       if (displayName) {
         const nameEl = $('active-model-name');

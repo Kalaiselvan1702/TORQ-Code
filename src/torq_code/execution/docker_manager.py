@@ -90,6 +90,7 @@ class DockerHealthManager:
         If desktop-linux is pointing to an inactive pipe, switches to default context.
         """
         docker_bin = self.find_docker_executable() or "docker"
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         try:
             # Check current context
             res = subprocess.run(
@@ -97,6 +98,7 @@ class DockerHealthManager:
                 capture_output=True,
                 text=True,
                 timeout=3,
+                creationflags=flags,
             )
             current_context = res.stdout.strip()
 
@@ -106,6 +108,7 @@ class DockerHealthManager:
                 capture_output=True,
                 text=True,
                 timeout=4,
+                creationflags=flags,
             )
             if info_res.returncode == 0:
                 return True
@@ -117,6 +120,7 @@ class DockerHealthManager:
                     capture_output=True,
                     text=True,
                     timeout=4,
+                    creationflags=flags,
                 )
                 if default_res.returncode == 0:
                     subprocess.run(
@@ -124,6 +128,7 @@ class DockerHealthManager:
                         capture_output=True,
                         text=True,
                         timeout=3,
+                        creationflags=flags,
                     )
                     logger.info("Auto-switched Docker CLI context to 'default'")
                     return True
@@ -291,10 +296,12 @@ class DockerHealthManager:
         ]
 
         try:
+            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                creationflags=flags,
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
             if proc.returncode == 0:

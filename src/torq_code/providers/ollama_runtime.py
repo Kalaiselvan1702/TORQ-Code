@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -28,6 +29,7 @@ class OllamaRuntimeManager:
     """Manages local Ollama background server lifecycle."""
 
     _instance: Optional["OllamaRuntimeManager"] = None
+    _instance_lock: threading.Lock = threading.Lock()
 
     def __init__(
         self,
@@ -43,9 +45,26 @@ class OllamaRuntimeManager:
 
     @classmethod
     def get_instance(cls, base_url: str = DEFAULT_OLLAMA_URL) -> "OllamaRuntimeManager":
-        if cls._instance is None:
-            cls._instance = cls(base_url=base_url)
-        return cls._instance
+        with cls._instance_lock:
+            if cls._instance is None:
+                cls._instance = cls(base_url=base_url)
+            return cls._instance
+
+    def stop_background_process(self) -> None:
+        """Terminate the background Ollama process if it was started by TORQ."""
+        if self._process and self.started_by_torq:
+            try:
+                logger.info("Stopping Ollama background process PID %s...", self._process.pid)
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=3.0)
+                except Exception:
+                    self._process.kill()
+            except Exception as e:
+                logger.warning("Error stopping Ollama background process: %s", e)
+            finally:
+                self._process = None
+                self.started_by_torq = False
 
     @staticmethod
     def find_ollama_executable() -> Optional[str]:
