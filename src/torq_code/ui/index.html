@@ -439,35 +439,32 @@
         <!-- Rendered Message Turns -->
         <div id="messages-list" class="max-w-[1180px] mx-auto w-full space-y-6"></div>
 
-        <!-- In-Progress Processing Indicator (Dark Canvas Card, Image 1 Visual Direction) -->
-        <div id="in-progress-card" class="hidden max-w-[560px] mx-auto w-full py-8 px-10 rounded-2xl bg-[#090b10]/95 border border-white/[0.08] shadow-2xl shadow-black/80 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
+        <!-- In-Progress Processing Indicator (Cardless, Transparent Background Directly on Workspace Canvas) -->
+        <div id="in-progress-card" class="hidden max-w-[1180px] mx-auto w-full py-4 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
           
-          <!-- Canvas Container -->
-          <div class="relative w-48 h-28 flex items-center justify-center -my-2">
-            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block -my-10 pointer-events-none"></canvas>
+          <!-- Canvas Container (192x192 working area, brandmark ~84px, organic circular particle cloud, zero boundary clipping) -->
+          <div class="relative w-48 h-48 flex items-center justify-center -my-2">
+            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block"></canvas>
             <!-- Static vector fallback for prefers-reduced-motion -->
-            <div id="torq-processing-static" class="hidden w-12 h-12 items-center justify-center mb-1">
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
-                <path d="M12 2L20 6.5V17.5L12 22L4 17.5V6.5L12 2Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+            <div id="torq-processing-static" class="hidden w-48 h-48 items-center justify-center">
+              <svg width="84" height="84" viewBox="0 0 48 48" fill="none">
+                <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+                <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
               </svg>
             </div>
           </div>
 
-          <!-- Brand Header Row (Image 1) -->
-          <div class="flex items-center justify-center space-x-2 mt-2">
-            <span class="font-sans font-semibold text-sm tracking-wider text-white uppercase">TORQ CODE</span>
+          <!-- Brand Header Row -->
+          <div class="flex items-center space-x-2">
+            <span class="font-sans font-semibold text-xs tracking-wider text-white uppercase">TORQ CODE</span>
             <span class="w-1.5 h-1.5 rounded-full bg-accent-sky animate-pulse"></span>
             <span id="progress-mode-label" class="text-[11px] font-mono text-accent-steel uppercase tracking-wider">Agent</span>
           </div>
 
-          <!-- Refined Single Dynamic Operational Status Line (Image 1) -->
-          <div id="progress-status-text" class="text-xs text-text-secondary mt-1.5 font-sans leading-relaxed tracking-normal max-w-md transition-opacity duration-200" aria-live="polite">
+          <!-- Refined Single Dynamic Operational Status Line -->
+          <div id="progress-status-text" class="text-xs text-text-secondary mt-1.5 font-sans leading-relaxed tracking-normal max-w-lg transition-opacity duration-200" aria-live="polite">
             Inspecting workspace and preparing execution...
-          </div>
-
-          <!-- Understated Status Typography (Image 1) -->
-          <div class="text-[10px] text-text-muted/50 tracking-[0.25em] font-mono uppercase mt-3 select-none">
-            LIVE EXECUTION STATUS
           </div>
 
         </div>
@@ -1804,9 +1801,34 @@
           }
         }
 
-        // Free-form organic ambient halo (14 particles, soft circular non-uniform distribution)
-        for (let k = 0; k < 14; k++) {
-          const phi = (2 * Math.PI * k) / 14.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
+        // T horizontal bar: (cx - 8*s, cy - 6*s) to (cx + 8*s, cy - 6*s) (9 particles)
+        for (let k = 0; k < 9; k++) {
+          const u = k / 8.0;
+          const tx = (cx - 8 * s) + (16 * s) * u;
+          const ty = cy - 6 * s;
+          addP(tx, ty, 't_bar', '#F4F4F5', 2.6);
+        }
+
+        // T vertical stem: (cx, cy - 6*s) to (cx, cy + 10*s) (8 particles)
+        for (let k = 0; k < 8; k++) {
+          const u = k / 7.0;
+          const tx = cx;
+          const ty = (cy - 6 * s) + (16 * s) * u;
+          addP(tx, ty, 't_stem', '#F4F4F5', 2.6);
+        }
+
+        // Accent dot at (cx + 8*s, cy - 6*s) (5 particles around it)
+        const dotAngles = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
+        for (let a of dotAngles) {
+          const tx = (cx + 8 * s) + Math.cos(a) * 2.6;
+          const ty = (cy - 6 * s) + Math.sin(a) * 2.6;
+          addP(tx, ty, 'accent', '#38BDF8', 2.8);
+        }
+        addP(cx + 8 * s, cy - 6 * s, 'accent', '#38BDF8', 3.0);
+
+        // Free-form organic ambient halo (16 particles, soft circular non-uniform distribution)
+        for (let k = 0; k < 16; k++) {
+          const phi = (2 * Math.PI * k) / 16.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
           const rad = 38 + ((k * 17) % 24);
           const tx = cx + Math.cos(phi) * rad;
           const ty = cy + Math.sin(phi) * rad;
@@ -1817,6 +1839,10 @@
 
       start() {
         if (this.isRunning) return;
+        if (this.animId) {
+          cancelAnimationFrame(this.animId);
+          this.animId = null;
+        }
         this.setupDpr();
         const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (prefersReduced) {
@@ -1834,9 +1860,7 @@
           cancelAnimationFrame(this.animId);
           this.animId = null;
         }
-        if (this.ctx) {
-          this.ctx.clearRect(0, 0, 192, 192);
-        }
+        this.renderStatic();
       }
 
       renderStatic() {
@@ -1880,15 +1904,33 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
 
-        // Subtle glowing micro-accent at apex vertex
+        // Central T Brandmark (horizontal bar and vertical stem)
         ctx.beginPath();
-        ctx.arc(cx, cy - 18 * s, 1.4 * s, 0, Math.PI * 2);
-        ctx.fillStyle = '#38BDF8';
+        ctx.moveTo(cx - 8 * s, cy - 6 * s);
+        ctx.lineTo(cx + 8 * s, cy - 6 * s);
+        ctx.moveTo(cx, cy - 6 * s);
+        ctx.lineTo(cx, cy + 10 * s);
+        ctx.strokeStyle = '#F4F4F5';
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         if (glowIntensity > 0) {
-          ctx.shadowColor = `rgba(56, 189, 248, ${0.6 * glowIntensity})`;
+          ctx.shadowColor = `rgba(244, 244, 245, ${0.35 * glowIntensity})`;
           ctx.shadowBlur = 8 * glowIntensity;
         }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Accent Node (circle at cx + 8*s, cy - 6*s)
+        ctx.beginPath();
+        ctx.arc(cx + 8 * s, cy - 6 * s, 2.4 * s, 0, Math.PI * 2);
+        ctx.fillStyle = '#38BDF8';
+        if (glowIntensity > 0) {
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.7 * glowIntensity})`;
+          ctx.shadowBlur = 12 * glowIntensity;
+        }
         ctx.fill();
+        ctx.shadowBlur = 0;
 
         ctx.restore();
       }
@@ -1940,11 +1982,10 @@
             drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
           }
 
-          if (p > 0.65) {
-            vectorOpacity = (p - 0.65) / 0.35;
-            glowIntensity = vectorOpacity * 0.35;
-            this.drawVectorBrandmark(vectorOpacity, glowIntensity);
-          }
+          // Complete T brandmark ramps smoothly to 1.0 full visibility
+          vectorOpacity = 0.35 + 0.65 * p;
+          glowIntensity = 0.15 + 0.25 * p;
+          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
         }
         // Stage 2: Solid Brandmark Hold (750 - 1200ms)
         else if (t < 1200) {
@@ -1952,7 +1993,7 @@
           glowIntensity = 0.35 + 0.15 * Math.sin(p * Math.PI);
           vectorOpacity = 1.0;
 
-          // Draw crisp vector brandmark
+          // Draw crisp complete vector brandmark
           this.drawVectorBrandmark(vectorOpacity, glowIntensity);
 
           // Particles rest at brandmark geometry, ambient particles float gently
@@ -1975,11 +2016,10 @@
           const e = p * (2 - p); // quadratic ease-out
           const pAlpha = Math.max(0.0, 1.0 - Math.pow(p, 1.35));
 
-          // Vector stroke fades out smoothly over the first 350ms
-          if (p < 0.4) {
-            vectorOpacity = 1.0 - (p / 0.4);
-            this.drawVectorBrandmark(vectorOpacity, 0.15 * vectorOpacity);
-          }
+          // The central T remains continuously visible at reduced opacity (>= 0.35)
+          vectorOpacity = Math.max(0.35, 1.0 - 0.65 * Math.sin(p * Math.PI * 0.75));
+          glowIntensity = 0.15 * ((vectorOpacity - 0.35) / 0.65);
+          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
 
           // Disperse outward along curved orbital radial trajectories
           for (let pt of this.particles) {
@@ -1987,21 +2027,25 @@
             const x = pt.tx + pt.dissolve_dx * e * pt.weight - Math.sin(pt.theta0) * curv;
             const y = pt.ty + pt.dissolve_dy * e * pt.weight + Math.cos(pt.theta0) * curv;
             const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'hex');
+            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
           }
         }
         // Stage 4: Reconstruction / Pre-Assembly (2050 - 2800ms)
         else {
           const p = (t - 2050.0) / 750.0;
-          // Smooth cosine interpolation from dissolve end position back to start scatter
           const k = (1 - Math.cos(Math.PI * p)) / 2;
           const pAlpha = 0.15 * k;
+
+          // Reconstruct the complete original TORQ T brandmark seamlessly
+          vectorOpacity = 0.35 + 0.65 * k;
+          glowIntensity = 0.15 + 0.25 * k;
+          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
 
           for (let pt of this.particles) {
             const x = pt.endX * (1 - k) + pt.sx * k;
             const y = pt.endY * (1 - k) + pt.sy * k;
             const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'hex');
+            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
           }
         }
       }

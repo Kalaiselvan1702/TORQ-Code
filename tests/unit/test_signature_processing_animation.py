@@ -207,3 +207,63 @@ def test_particle_kinematics_and_loop_continuity():
     assert math.isclose(x_start, x_end, abs_tol=1e-2)
     assert math.isclose(y_start, y_end, abs_tol=1e-2)
     assert math.isclose(a_start, a_end, abs_tol=1e-2)
+
+
+def test_persistent_t_brandmark_geometry():
+    """Verify that drawVectorBrandmark and initParticles draw and sample the central T brandmark."""
+    content = INDEX_HTML_PATH.read_text(encoding="utf-8")
+    
+    # 1. drawVectorBrandmark must draw the central T horizontal bar and vertical stem
+    method_body = content.split("drawVectorBrandmark(opacity, glowIntensity) {")[1].split("loop() {")[0]
+    assert "cx - 8 * s" in method_body
+    assert "cx + 8 * s" in method_body
+    assert "cy - 6 * s" in method_body
+    assert "cy + 10 * s" in method_body
+    assert "#F4F4F5" in method_body  # White T stroke
+    
+    # 2. Must draw the accent node circle
+    assert "cx + 8 * s, cy - 6 * s" in method_body
+    assert "#38BDF8" in method_body  # Cyan accent node fill
+    
+    # 3. initParticles must sample particles along T-bar and T-stem
+    init_body = content.split("initParticles() {")[1].split("start() {")[0]
+    assert "t_bar" in init_body
+    assert "t_stem" in init_body
+    assert "accent" in init_body
+
+
+def test_continuous_t_visibility_and_opacity_floor():
+    """Verify that central T never drops below 0.35 opacity and reconstructs to 1.0."""
+    content = INDEX_HTML_PATH.read_text(encoding="utf-8")
+    
+    render_body = content.split("renderFrame(t) {")[1].split("updateProcessingStatus")[0]
+    
+    # Opacity floor during Stage 3 dissolution
+    assert "vectorOpacity = Math.max(0.35" in render_body or "Math.max(0.35" in render_body
+    
+    # Solid hold at 1.0
+    assert "vectorOpacity = 1.0" in render_body
+    
+    # Reconstruction in Stage 4
+    assert "0.35 + 0.65" in render_body
+    
+    # Stop method renders full static brandmark
+    stop_body = content.split("stop() {")[1].split("renderStatic() {")[0]
+    assert "this.renderStatic()" in stop_body
+
+
+def test_transparent_background_no_box_or_border():
+    """Verify that #in-progress-card is cardless directly on the workspace background."""
+    content = INDEX_HTML_PATH.read_text(encoding="utf-8")
+    
+    card_html = content.split('id="in-progress-card"')[1].split('id="input-capsule"')[0]
+    
+    # Must NOT have card styling classes
+    assert "bg-[" not in card_html[:200]
+    assert "border-white" not in card_html[:200]
+    assert "shadow-2xl" not in card_html[:200]
+    assert "rounded-2xl" not in card_html[:200]
+    
+    # Must be on workspace background directly
+    assert "max-w-[1180px]" in card_html[:200]
+
