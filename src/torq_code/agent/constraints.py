@@ -29,6 +29,7 @@ class TaskConstraints(BaseModel):
     objective: str
     target_workspace: str
     target_files: list[str] = Field(default_factory=list)
+    require_target_modification: bool = False
     allow_file_creation: bool = True
     allow_file_deletion: bool = True
     explicit_deletions: list[str] = Field(default_factory=list)
@@ -198,15 +199,41 @@ def extract_task_constraints(
         if spec_path and spec_path not in target_files:
             target_files.insert(0, spec_path)
 
+    # If the user says "update this version of calculator" without extension
+    version_match = re.search(r"(?:update|modify|edit)\s+(?:this\s+version\s+of\s+|this\s+)([a-zA-Z0-9_\-]+)", task, flags=re.IGNORECASE)
+    if version_match:
+        stem = version_match.group(1).strip()
+        if not stem.endswith((".py", ".json", ".md", ".txt", ".toml", ".js", ".html")):
+            candidate = f"{stem}.py"
+            cand_canon = canonicalize_workspace_path(workspace_root, candidate)
+            if cand_canon not in target_files:
+                target_files.append(cand_canon)
+
     # 4. Extraction of reference attachments
     reference_attachments: list[str] = []
     if attached_files:
         for att in attached_files:
             att_path = getattr(att, "path", None) or (att.get("path") if isinstance(att, dict) else str(att))
-            if att_path:
-                reference_attachments.append(canonicalize_workspace_path(workspace_root, att_path))
+            att_name = getattr(att, "name", None) or (att.get("name") if isinstance(att, dict) else Path(str(att)).name)
+            target_cand = att_path or att_name
+            if target_cand:
+                canon_target = canonicalize_workspace_path(workspace_root, target_cand)
+                reference_attachments.append(canon_target)
+                # If prompt mentions updating/modifying the file or version, prioritize it as a target file
+                if any(kw in task_lower for kw in ("update", "modify", "edit", "change", "refactor", "add")):
+                    if canon_target not in target_files:
+                        target_files.append(canon_target)
 
-    # 5. Summary of expected final state
+    # 5. Determine if modification is required
+    modification_keywords = (
+        "update", "modify", "edit", "change", "refactor", "fix",
+        "implement", "add", "write", "overwrite", "patch", "enhance",
+        "extend", "improve"
+    )
+    is_modification_task = any(re.search(rf"\b{kw}\b", task_lower) for kw in modification_keywords)
+    require_modification = is_modification_task and bool(target_files)
+
+    # 6. Summary of expected final state
     expected_state = ""
     if not allow_creation and target_files:
         expected_state = f"Only {', '.join(target_files)} modified. Zero additional files created."
@@ -217,6 +244,7 @@ def extract_task_constraints(
         objective=task.strip(),
         target_workspace=workspace_root,
         target_files=target_files,
+        require_target_modification=require_modification,
         allow_file_creation=allow_creation,
         allow_file_deletion=allow_deletion,
         explicit_deletions=explicit_deletions,

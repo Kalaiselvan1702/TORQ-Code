@@ -490,8 +490,28 @@ class AgentController:
 
             # Process Action
             if isinstance(action, FinalResponseAction):
-                # Verify that target files were actually modified if constraints prohibit file creation
-                if mode == ExecutionMode.AGENT and active_constraints.target_files and not active_constraints.allow_file_creation:
+                # Guard against raw tool call JSON leaking as final report
+                from torq_code.agent.action_protocol import _extract_json_action, KNOWN_TOOL_NAMES
+                raw_action_dict = _extract_json_action(action.summary)
+                if raw_action_dict:
+                    raw_act = str(raw_action_dict.get("action", "")).strip()
+                    raw_tool = raw_action_dict.get("tool_name") or raw_action_dict.get("tool") or raw_action_dict.get("name")
+                    if raw_act == "tool_call" or (raw_tool and raw_tool in KNOWN_TOOL_NAMES) or raw_act in KNOWN_TOOL_NAMES or "tool_arguments" in raw_action_dict:
+                        logger.info("Intercepted raw tool call JSON inside FinalResponseAction; converting to ToolCallAction")
+                        t_name = raw_tool or raw_act
+                        t_args = raw_action_dict.get("tool_arguments") or raw_action_dict.get("arguments") or raw_action_dict.get("args")
+                        if t_args is None or not isinstance(t_args, dict):
+                            t_args = {k: v for k, v in raw_action_dict.items() if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale"}}
+                        action = ToolCallAction(
+                            call_id=raw_action_dict.get("call_id"),
+                            tool_name=t_name,
+                            tool_arguments=t_args,
+                            rationale=raw_action_dict.get("rationale"),
+                        )
+
+            if isinstance(action, FinalResponseAction):
+                # Verify that target files were actually modified if modification was required
+                if mode == ExecutionMode.AGENT and active_constraints.require_target_modification and active_constraints.target_files:
                     target_modified = any(
                         any(
                             canonicalize_workspace_path(exec_workspace_root, tf) == canonicalize_workspace_path(exec_workspace_root, cf.path)

@@ -192,6 +192,34 @@ class GroqProvider(BaseProvider):
                         arguments=args,
                     ))
 
+            # Fallback extraction: if model emitted JSON tool call in content text
+            if not tool_calls and text:
+                from torq_code.agent.action_protocol import _extract_json_action, KNOWN_TOOL_NAMES
+                extracted = _extract_json_action(text)
+                if extracted:
+                    action_kind = str(extracted.get("action", "")).strip()
+                    tool_name = (
+                        extracted.get("tool_name")
+                        or extracted.get("tool")
+                        or extracted.get("name")
+                        or (action_kind if action_kind in KNOWN_TOOL_NAMES else None)
+                    )
+                    if action_kind == "tool_call" or (tool_name and tool_name in KNOWN_TOOL_NAMES) or "tool_arguments" in extracted:
+                        if not tool_name:
+                            tool_name = action_kind
+                        tool_args = extracted.get("tool_arguments") or extracted.get("arguments") or extracted.get("args")
+                        if tool_args is None or not isinstance(tool_args, dict):
+                            tool_args = {
+                                k: v for k, v in extracted.items()
+                                if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text"}
+                            }
+                        if tool_name:
+                            tool_calls.append(ToolCallRequest(
+                                call_id=extracted.get("call_id") or "groq_parsed_tc_0",
+                                name=tool_name,
+                                arguments=tool_args,
+                            ))
+
         kind = ResponseKind.TOOL_CALLS if tool_calls else ResponseKind.FINAL
 
         usage = None

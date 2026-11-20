@@ -66,3 +66,44 @@ def test_parse_approval_action():
 def test_empty_response_raises_error():
     with pytest.raises(ActionValidationError):
         parse_action_from_response("final", text=None, tool_calls=None)
+
+
+def test_parse_raw_action_as_tool_name_edit_file():
+    """Verify raw JSON with action="edit_file" is correctly parsed as ToolCallAction."""
+    raw_json = (
+        '{"action": "edit_file", "tool_name": "edit_file", '
+        '"tool_arguments": {"path": "calculator.py", "target": "def add(a, b):", "replacement": "def add(a, b):\\n    return a + b"}}'
+    )
+    action = parse_action_from_response("final", text=raw_json)
+    assert isinstance(action, ToolCallAction)
+    assert action.tool_name == "edit_file"
+    assert action.tool_arguments["path"] == "calculator.py"
+    assert "def add" in action.tool_arguments["target"]
+
+
+def test_parse_action_as_tool_name_with_flat_arguments():
+    """Verify JSON with tool name in action and flat parameters without nested tool_arguments."""
+    raw_json = (
+        '{"action": "create_file", "path": "calculator/operations.py", "content": "def add(a, b): return a + b"}'
+    )
+    action = parse_action_from_response("final", text=raw_json)
+    assert isinstance(action, ToolCallAction)
+    assert action.tool_name == "create_file"
+    assert action.tool_arguments["path"] == "calculator/operations.py"
+    assert "def add" in action.tool_arguments["content"]
+
+
+def test_parse_tool_call_embedded_in_markdown_text():
+    """Verify tool call extracted from markdown code fence amidst conversational text."""
+    text = (
+        "I will now update the calculator:\n"
+        "```json\n"
+        '{"action": "edit_file", "tool_arguments": {"path": "calculator.py", "target": "x", "replacement": "y"}}\n'
+        "```\n"
+        "Let me know if you need more changes."
+    )
+    action = parse_action_from_response("final", text=text)
+    assert isinstance(action, ToolCallAction)
+    assert action.tool_name == "edit_file"
+    assert action.tool_arguments["path"] == "calculator.py"
+

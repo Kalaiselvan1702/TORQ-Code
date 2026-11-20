@@ -241,35 +241,52 @@ class OllamaProvider(BaseProvider):
 
         try:
             parsed = json.loads(content)
-            action = parsed.get("action", "final_response")
+            action = str(parsed.get("action", "")).strip()
+            tool_name = (
+                parsed.get("tool_name")
+                or parsed.get("tool")
+                or parsed.get("name")
+                or (action if action in {
+                    "list_files", "get_project_structure", "read_file", "search_in_files",
+                    "search_files", "search_code", "create_file", "write_file", "edit_file",
+                    "apply_patch", "delete_file", "delete_directory", "delete_directory_recursive",
+                    "create_directory", "rename_file", "run_pytest", "run_python_compile"
+                } else None)
+            )
 
-            if action == "tool_call":
-                tool_name = parsed.get("tool_name", "")
-                tool_args = parsed.get("tool_arguments", {})
+            if action == "tool_call" or tool_name or "tool_arguments" in parsed:
+                if not tool_name:
+                    tool_name = action
+                tool_args = parsed.get("tool_arguments") or parsed.get("arguments") or parsed.get("args")
+                if tool_args is None or not isinstance(tool_args, dict):
+                    tool_args = {
+                        k: v for k, v in parsed.items()
+                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text"}
+                    }
                 if tool_name:
                     tool_calls.append(ToolCallRequest(
                         name=tool_name,
-                        arguments=tool_args if isinstance(tool_args, dict) else {},
+                        arguments=tool_args,
                     ))
                     kind = ResponseKind.TOOL_CALLS
                 else:
                     text = content
                     kind = ResponseKind.FINAL
 
-            elif action == "final_response":
-                text = parsed.get("text", content)
+            elif action == "final_response" or ("summary" in parsed and "action" not in parsed):
+                text = parsed.get("summary") or parsed.get("text") or content
                 kind = ResponseKind.FINAL
 
             elif action == "clarification_needed":
-                text = parsed.get("text", content)
+                text = parsed.get("question") or parsed.get("text") or content
                 kind = ResponseKind.CLARIFICATION
 
             elif action == "approval_required":
-                text = parsed.get("text", content)
-                kind = ResponseKind.CLARIFICATION  # treated as clarification until approval system
+                text = parsed.get("reason") or parsed.get("text") or content
+                kind = ResponseKind.CLARIFICATION
 
             else:
-                text = content
+                text = parsed.get("text") or content
                 kind = ResponseKind.FINAL
 
         except (json.JSONDecodeError, TypeError, KeyError):

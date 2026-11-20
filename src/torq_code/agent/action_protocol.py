@@ -71,6 +71,70 @@ AgentAction = Union[
 ]
 
 
+KNOWN_TOOL_NAMES = {
+    "list_files",
+    "get_project_structure",
+    "read_file",
+    "search_in_files",
+    "search_files",
+    "search_code",
+    "create_file",
+    "write_file",
+    "edit_file",
+    "apply_patch",
+    "delete_file",
+    "delete_directory",
+    "delete_directory_recursive",
+    "create_directory",
+    "rename_file",
+    "run_pytest",
+    "run_python_compile",
+}
+
+
+def _extract_json_action(text: str) -> Optional[dict[str, Any]]:
+    """Robustly extract structured action JSON from model output text.
+
+    Handles:
+    - Pure JSON: {"action": ...}
+    - Markdown code fences: ```json ... ``` or ``` ... ```
+    - Embedded JSON inside explanatory text
+    """
+    import json
+    import re
+
+    candidates: list[str] = []
+    trimmed = text.strip()
+
+    # 1. Check markdown fenced blocks
+    for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", trimmed):
+        candidates.append(match.group(1).strip())
+
+    # 2. Check whole trimmed text
+    candidates.append(trimmed)
+
+    # 3. Check bracketed JSON objects inside the text
+    for match in re.finditer(r"(\{[\s\S]*\})", trimmed):
+        candidates.append(match.group(1).strip())
+
+    for cand in candidates:
+        if not (cand.startswith("{") and cand.endswith("}")):
+            continue
+        try:
+            parsed = json.loads(cand)
+            if isinstance(parsed, dict) and (
+                "action" in parsed
+                or "tool_name" in parsed
+                or "tool" in parsed
+                or "tool_arguments" in parsed
+                or (parsed.get("name") in KNOWN_TOOL_NAMES)
+            ):
+                return parsed
+        except Exception:
+            continue
+    return None
+
+
 def parse_action_from_response(
     response_kind: str,
     text: Optional[str] = None,
@@ -100,47 +164,58 @@ def parse_action_from_response(
             tool_arguments=args,
         )
 
-    # 2. Check for final text
+    # 2. Check for text containing structured JSON actions
     if text:
-        # Check if text contains structured JSON action from local models
-        import json
-        trimmed = text.strip()
-        if (trimmed.startswith("{") and trimmed.endswith("}")) or (trimmed.startswith("```json") and trimmed.endswith("```")):
-            raw_json = trimmed
-            if trimmed.startswith("```json"):
-                raw_json = trimmed[7:-3].strip()
-            elif trimmed.startswith("```"):
-                raw_json = trimmed[3:-3].strip()
+        data = _extract_json_action(text)
+        if data:
+            action_kind = str(data.get("action", "")).strip()
+            tool_name = (
+                data.get("tool_name")
+                or data.get("tool")
+                or data.get("name")
+                or (action_kind if action_kind in KNOWN_TOOL_NAMES else None)
+            )
 
-            try:
-                data = json.loads(raw_json)
-                action_kind = data.get("action")
-                if action_kind == "tool_call":
-                    return ToolCallAction(
-                        tool_name=data.get("tool_name", ""),
-                        tool_arguments=data.get("tool_arguments", {}),
-                        rationale=data.get("rationale"),
-                    )
-                elif action_kind == "final_response":
-                    return FinalResponseAction(
-                        summary=data.get("summary") or data.get("text") or "Task completed.",
-                        details=data.get("details"),
-                        artifacts_created=data.get("artifacts_created", []),
-                    )
-                elif action_kind == "clarification_needed":
-                    return ClarificationAction(
-                        question=data.get("question") or data.get("text") or "",
-                        context=data.get("context"),
-                    )
-                elif action_kind == "approval_required":
-                    return ApprovalRequestAction(
-                        operation=data.get("operation", "mutate"),
-                        target=data.get("target", ""),
-                        diff_or_preview=data.get("diff_or_preview"),
-                        reason=data.get("reason", "Operation requires approval"),
-                    )
-            except Exception:
-                pass  # Fall through to standard text response
+            # Check if this represents a tool call
+            if action_kind == "tool_call" or (tool_name and tool_name in KNOWN_TOOL_NAMES) or "tool_arguments" in data:
+                if not tool_name:
+                    tool_name = action_kind
+
+                args = (
+                    data.get("tool_arguments")
+                    or data.get("arguments")
+                    or data.get("args")
+                )
+                if args is None or not isinstance(args, dict):
+                    args = {
+                        k: v for k, v in data.items()
+                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale"}
+                    }
+
+                return ToolCallAction(
+                    call_id=data.get("call_id"),
+                    tool_name=tool_name,
+                    tool_arguments=args,
+                    rationale=data.get("rationale"),
+                )
+            elif action_kind == "final_response" or ("summary" in data and "action" not in data):
+                return FinalResponseAction(
+                    summary=data.get("summary") or data.get("text") or "Task completed.",
+                    details=data.get("details"),
+                    artifacts_created=data.get("artifacts_created", []),
+                )
+            elif action_kind == "clarification_needed":
+                return ClarificationAction(
+                    question=data.get("question") or data.get("text") or "",
+                    context=data.get("context"),
+                )
+            elif action_kind == "approval_required":
+                return ApprovalRequestAction(
+                    operation=data.get("operation", "mutate"),
+                    target=data.get("target", ""),
+                    diff_or_preview=data.get("diff_or_preview"),
+                    reason=data.get("reason", "Operation requires approval"),
+                )
 
         return FinalResponseAction(summary=text)
 

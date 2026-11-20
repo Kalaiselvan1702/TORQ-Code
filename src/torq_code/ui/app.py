@@ -1044,15 +1044,33 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         session["mode"] = req.mode.value
         kb = _get_knowledge_base()
 
+        def _clean_model_id(val: Optional[str]) -> Optional[str]:
+            if not val:
+                return None
+            val = val.strip()
+            if "(" in val and ")" in val:
+                inner = val.split("(", 1)[1].rsplit(")", 1)[0].strip()
+                if inner:
+                    return inner
+            return val
+
         # Configure model and provider preferences
-        if req.preferred_model:
-            model_lower = req.preferred_model.lower()
-            if "ollama" in model_lower or ":" in req.preferred_model:
-                task_settings.ollama_model = req.preferred_model
-            elif "groq" in model_lower or "llama-3.3" in model_lower or "openai/gpt-oss" in model_lower:
-                task_settings.groq_model = req.preferred_model
-            elif "gemini" in model_lower:
-                task_settings.gemini_model = req.preferred_model
+        clean_model = _clean_model_id(req.preferred_model)
+        if clean_model:
+            model_lower = clean_model.lower()
+            if req.preferred_provider == "ollama" or "ollama" in model_lower or ":" in clean_model:
+                task_settings.ollama_model = clean_model
+            elif req.preferred_provider == "groq" or "groq" in model_lower or "llama-3.3" in model_lower or "openai/gpt-oss" in model_lower or "120b" in model_lower:
+                task_settings.groq_model = clean_model
+            elif req.preferred_provider == "gemini" or "gemini" in model_lower:
+                task_settings.gemini_model = clean_model
+        elif req.preferred_provider:
+            if req.preferred_provider == "groq":
+                task_settings.groq_model = "openai/gpt-oss-120b"
+            elif req.preferred_provider == "gemini":
+                task_settings.gemini_model = "gemini-2.5-flash"
+            elif req.preferred_provider == "ollama":
+                task_settings.ollama_model = "qwen2.5-coder:7b"
 
         if req.offline or state_store.get("offline_only"):
             task_settings.model_provider_order = [ProviderName.OLLAMA]

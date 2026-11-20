@@ -12,18 +12,17 @@ INDEX_HTML_PATH = Path(__file__).resolve().parent.parent.parent / "src" / "torq_
 
 
 def test_in_progress_card_dom_structure():
-    """Verify that #in-progress-card features the signature TORQ brandmark container."""
+    """Verify that #in-progress-card features the cardless signature TORQ brandmark container."""
     content = INDEX_HTML_PATH.read_text(encoding="utf-8")
     
-    # Must contain the canvas and container
+    # Must contain the canvas, fallback, and status text without card background/borders
     assert 'id="in-progress-card"' in content
     assert 'id="torq-processing-canvas"' in content
     assert 'id="torq-processing-static"' in content
     assert 'id="progress-status-text"' in content
-    assert 'id="progress-phase-badge"' in content
-    assert 'id="progress-phase-text"' in content
-    assert "LIVE EXECUTION STATUS" in content
     assert "TORQ CODE" in content
+    # Cardless design: no card container styles
+    assert "bg-surface-card" not in content.split('id="in-progress-card"')[1].split('id="input-capsule"')[0]
 
 
 def test_animation_engine_methods_in_javascript():

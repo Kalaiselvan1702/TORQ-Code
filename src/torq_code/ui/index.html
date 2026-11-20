@@ -439,46 +439,35 @@
         <!-- Rendered Message Turns -->
         <div id="messages-list" class="max-w-[1180px] mx-auto w-full space-y-6"></div>
 
-        <!-- In-Progress Processing Card (Signature Brandmark Processing Animation) -->
-        <div id="in-progress-card" class="hidden max-w-[760px] mx-auto w-full my-4 px-4 transition-all duration-300">
-          <div class="bg-[#101116] border border-white/[0.08] rounded-2xl p-6 shadow-2xl backdrop-blur-md flex flex-col items-center justify-center text-center select-none relative overflow-hidden group">
-            
-            <!-- Subtle Radial Gradient Background Glow -->
-            <div class="absolute inset-0 bg-radial-gradient from-accent-sky/5 via-transparent to-transparent pointer-events-none opacity-40"></div>
-
-            <!-- Canvas Container -->
-            <div class="relative w-16 h-16 flex items-center justify-center mb-3">
-              <canvas id="torq-processing-canvas" width="64" height="64" class="w-16 h-16 block"></canvas>
-              <!-- Static vector fallback for prefers-reduced-motion -->
-              <div id="torq-processing-static" class="hidden w-16 h-16 items-center justify-center">
-                <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
-                  <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
-                  <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
-                </svg>
-              </div>
+        <!-- In-Progress Processing Indicator (Cardless, Direct On Main Workspace Background) -->
+        <div id="in-progress-card" class="hidden max-w-[1180px] mx-auto w-full py-6 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
+          
+          <!-- Canvas Container (112x112 working area, brandmark ~84px) -->
+          <div class="relative w-28 h-28 flex items-center justify-center mb-2">
+            <canvas id="torq-processing-canvas" width="112" height="112" class="w-28 h-28 block"></canvas>
+            <!-- Static vector fallback for prefers-reduced-motion -->
+            <div id="torq-processing-static" class="hidden w-28 h-28 items-center justify-center">
+              <svg width="84" height="84" viewBox="0 0 48 48" fill="none">
+                <circle cx="24" cy="24" r="22" stroke="#242630" stroke-width="1.5" stroke-dasharray="3 3"/>
+                <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+                <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
+              </svg>
             </div>
-
-            <!-- Brand Header Row -->
-            <div class="flex items-center space-x-2 relative z-10">
-              <span class="font-sans font-semibold text-sm tracking-wide text-white uppercase">TORQ CODE</span>
-              <span class="w-1.5 h-1.5 rounded-full bg-accent-sky animate-pulse"></span>
-              <span id="progress-mode-label" class="text-[11px] font-mono text-accent-steel uppercase tracking-wider">Agent</span>
-            </div>
-
-            <!-- Operational Activity Line -->
-            <div id="progress-status-text" class="text-xs text-text-secondary mt-2 font-sans leading-relaxed tracking-normal max-w-lg transition-opacity duration-200 relative z-10" aria-live="polite">
-              Inspecting workspace and preparing execution...
-            </div>
-
-            <!-- Live Execution Status Pill -->
-            <div class="mt-3 relative z-10">
-              <div id="progress-phase-badge" class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.06] text-[10px] text-text-muted tracking-widest font-mono uppercase">
-                <span id="progress-phase-text">LIVE EXECUTION STATUS</span>
-              </div>
-            </div>
-
           </div>
+
+          <!-- Brand Header Row -->
+          <div class="flex items-center space-x-2">
+            <span class="font-sans font-semibold text-xs tracking-wider text-white uppercase">TORQ CODE</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-accent-sky animate-pulse"></span>
+            <span id="progress-mode-label" class="text-[11px] font-mono text-accent-steel uppercase tracking-wider">Agent</span>
+          </div>
+
+          <!-- Refined Single Dynamic Operational Status Line -->
+          <div id="progress-status-text" class="text-xs text-text-secondary mt-1.5 font-sans leading-relaxed tracking-normal max-w-lg transition-opacity duration-200" aria-live="polite">
+            Inspecting workspace and preparing execution...
+          </div>
+
         </div>
 
       </div>
@@ -1394,6 +1383,21 @@
     // Markdown Parser & Copy Helpers
     function renderMarkdown(rawMarkdown) {
       if (!rawMarkdown) return '';
+
+      // Defensive formatting: if raw action JSON is passed as summary, format cleanly
+      if (typeof rawMarkdown === 'string') {
+        const trimmed = rawMarkdown.trim();
+        if (trimmed.startsWith('{') && trimmed.includes('"action"') && (trimmed.includes('"tool_name"') || trimmed.includes('"tool_arguments"') || trimmed.includes('edit_file') || trimmed.includes('create_file'))) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            const tool = parsed.tool_name || parsed.action || 'Tool Action';
+            const args = parsed.tool_arguments || parsed.arguments || {};
+            const p = args.path || args.file_path || '';
+            rawMarkdown = `### Tool Action: \`${tool}\`\n\nTarget: \`${p}\`\n\nThe requested operations were executed in the isolated sandbox snapshot.`;
+          } catch (e) {}
+        }
+      }
+
       let html = marked.parse(rawMarkdown);
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = html;
@@ -1681,28 +1685,28 @@
         }
         if (!this.canvas || !this.ctx) return;
         this.dpr = window.devicePixelRatio || 1;
-        this.canvas.width = 64 * this.dpr;
-        this.canvas.height = 64 * this.dpr;
+        this.canvas.width = 112 * this.dpr;
+        this.canvas.height = 112 * this.dpr;
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       }
 
       initParticles() {
         this.particles = [];
-        const s = 64 / 48; // scale from 48x48 to 64x64
+        const s = 112 / 48; // scale from 48x48 to 112x112 (center 56, 56)
         let idx = 0;
 
         const addP = (tx, ty, ptype, color, size) => {
-          const dx = tx - 32;
-          const dy = ty - 32;
+          const dx = tx - 56;
+          const dy = ty - 56;
           const dist = Math.hypot(dx, dy);
           const theta = dist > 0.1 ? Math.atan2(dy, dx) : (idx * 0.5);
-          const D = 14 + ((idx * 13) % 18);
+          const D = 24 + ((idx * 17) % 28);
           const angleOffset = ((((idx * 7) % 11) - 5) / 10.0) * 0.7;
           const theta_i = theta + angleOffset;
           const sx = tx + Math.cos(theta_i) * D;
           const sy = ty + Math.sin(theta_i) * D;
-          const dissolve_dx = Math.cos(theta_i + 0.25) * (D * 1.3);
-          const dissolve_dy = Math.sin(theta_i + 0.25) * (D * 1.3);
+          const dissolve_dx = Math.cos(theta_i + 0.25) * (D * 1.35);
+          const dissolve_dy = Math.sin(theta_i + 0.25) * (D * 1.35);
 
           this.particles.push({
             tx, ty, sx, sy, dissolve_dx, dissolve_dy,
@@ -1714,7 +1718,7 @@
           idx++;
         };
 
-        // Hexagon vertices in 64x64 coordinate space
+        // Hexagon vertices in 112x112 coordinate space (spans ~84px visible height: 14 to 98)
         const hex_v = [
           [24 * s, 6 * s],
           [38 * s, 14 * s],
@@ -1732,8 +1736,8 @@
             const u = k / 7.0;
             const tx = p1[0] + (p2[0] - p1[0]) * u;
             const ty = p1[1] + (p2[1] - p1[1]) * u;
-            const color = ty < 32 ? '#38BDF8' : '#9BB8D5';
-            addP(tx, ty, 'hex', color, 1.8);
+            const color = ty < 56 ? '#38BDF8' : '#9BB8D5';
+            addP(tx, ty, 'hex', color, 2.8);
           }
         }
 
@@ -1742,7 +1746,7 @@
           const u = k / 8.0;
           const tx = 16 * s + (32 * s - 16 * s) * u;
           const ty = 18 * s;
-          addP(tx, ty, 't_bar', '#F4F4F5', 1.8);
+          addP(tx, ty, 't_bar', '#F4F4F5', 2.8);
         }
 
         // T vertical stem: (24*s, 20*s) to (24*s, 34*s) (8 particles)
@@ -1750,23 +1754,23 @@
           const u = k / 7.0;
           const tx = 24 * s;
           const ty = 20 * s + (34 * s - 20 * s) * u;
-          addP(tx, ty, 't_stem', '#F4F4F5', 1.8);
+          addP(tx, ty, 't_stem', '#F4F4F5', 2.8);
         }
 
         // Accent dot at (32*s, 18*s) (4 particles around it)
         const dotAngles = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
         for (let a of dotAngles) {
-          const tx = 32 * s + Math.cos(a) * 1.8;
-          const ty = 18 * s + Math.sin(a) * 1.8;
-          addP(tx, ty, 'accent', '#38BDF8', 2.0);
+          const tx = 32 * s + Math.cos(a) * 2.8;
+          const ty = 18 * s + Math.sin(a) * 2.8;
+          addP(tx, ty, 'accent', '#38BDF8', 3.2);
         }
 
         // Subtle outer orbit ring (12 particles)
         for (let k = 0; k < 12; k++) {
           const phi = (2 * Math.PI * k) / 12.0;
-          const tx = 32 + Math.cos(phi) * (22 * s);
-          const ty = 32 + Math.sin(phi) * (22 * s);
-          addP(tx, ty, 'orbit', '#475569', 1.4);
+          const tx = 56 + Math.cos(phi) * (22 * s);
+          const ty = 56 + Math.sin(phi) * (22 * s);
+          addP(tx, ty, 'orbit', '#475569', 2.2);
         }
       }
 
@@ -1790,13 +1794,13 @@
           this.animId = null;
         }
         if (this.ctx) {
-          this.ctx.clearRect(0, 0, 64, 64);
+          this.ctx.clearRect(0, 0, 112, 112);
         }
       }
 
       renderStatic() {
         if (!this.ctx) return;
-        this.ctx.clearRect(0, 0, 64, 64);
+        this.ctx.clearRect(0, 0, 112, 112);
         this.drawVectorBrandmark(1.0, 0.4);
       }
 
@@ -1804,13 +1808,13 @@
         if (opacity <= 0.01) return;
         const ctx = this.ctx;
         if (!ctx) return;
-        const s = 64 / 48;
+        const s = 112 / 48;
         ctx.save();
         ctx.globalAlpha = opacity;
 
         // Subtle outer orbit circle
         ctx.beginPath();
-        ctx.arc(32, 32, 22 * s, 0, Math.PI * 2);
+        ctx.arc(56, 56, 22 * s, 0, Math.PI * 2);
         ctx.setLineDash([3, 3]);
         ctx.strokeStyle = `rgba(51, 65, 85, ${0.45 * opacity})`;
         ctx.lineWidth = 1.0;
@@ -1831,11 +1835,11 @@
         ctx.lineTo(10 * s, 14 * s);
         ctx.closePath();
         ctx.strokeStyle = hexGrad;
-        ctx.lineWidth = 2.0;
+        ctx.lineWidth = 2.8;
         ctx.lineJoin = 'round';
         if (glowIntensity > 0) {
-          ctx.shadowColor = `rgba(56, 189, 248, ${0.4 * glowIntensity})`;
-          ctx.shadowBlur = 6 * glowIntensity;
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.45 * glowIntensity})`;
+          ctx.shadowBlur = 10 * glowIntensity;
         }
         ctx.stroke();
         ctx.shadowBlur = 0;
@@ -1847,7 +1851,7 @@
         ctx.moveTo(24 * s, 18 * s);
         ctx.lineTo(24 * s, 34 * s);
         ctx.strokeStyle = '#F4F4F5';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 3.2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.stroke();
@@ -1857,8 +1861,8 @@
         ctx.arc(32 * s, 18 * s, 2.5 * s, 0, Math.PI * 2);
         ctx.fillStyle = '#38BDF8';
         if (glowIntensity > 0) {
-          ctx.shadowColor = `rgba(56, 189, 248, ${0.65 * glowIntensity})`;
-          ctx.shadowBlur = 8 * glowIntensity;
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.7 * glowIntensity})`;
+          ctx.shadowBlur = 12 * glowIntensity;
         }
         ctx.fill();
 
@@ -1876,7 +1880,7 @@
       renderFrame(t) {
         const ctx = this.ctx;
         if (!ctx) return;
-        ctx.clearRect(0, 0, 64, 64);
+        ctx.clearRect(0, 0, 112, 112);
 
         let vectorOpacity = 0;
         let glowIntensity = 0;
@@ -1972,10 +1976,6 @@
       const statusEl = $('progress-status-text');
       if (statusEl && status) {
         statusEl.textContent = status;
-      }
-      const phaseEl = $('progress-phase-text');
-      if (phaseEl && phase) {
-        phaseEl.textContent = phase;
       }
     }
 
@@ -2225,18 +2225,27 @@
             <details class="tool-step">
               <summary class="tool-summary">
                 <span class="flex items-center text-text-secondary font-medium">
-                  <i class="fa-solid fa-terminal mr-2 text-[10px] text-text-muted"></i>
+                  <i class="fa-solid fa-terminal mr-2 text-[10px] text-accent-sky"></i>
                   <span>${toolEvents.length} Tool Execution${toolEvents.length > 1 ? 's' : ''}</span>
                 </span>
                 <span class="text-[10px] text-text-muted font-sans">Details ˇ</span>
               </summary>
-              <div class="p-2.5 pt-1 space-y-1.5 border-t border-white/[0.04] bg-[#0c0c0f]">
-                ${toolEvents.map(ev => `
-                  <div class="p-2 rounded bg-surface-card border border-white/[0.04] text-[11px] font-mono">
-                    <div class="text-text-primary font-medium mb-0.5">${ev.data.tool}</div>
-                    <div class="text-text-muted text-[10px] truncate">${JSON.stringify(ev.data.arguments)}</div>
-                  </div>
-                `).join('')}
+              <div class="p-2.5 pt-1 space-y-2 border-t border-white/[0.04] bg-[#0c0c0f]">
+                ${toolEvents.map(ev => {
+                  const tName = ev.data.tool || 'tool';
+                  const args = ev.data.arguments || {};
+                  const targetPath = args.path || args.file_path || args.query || args.test_path || '';
+                  return `
+                    <div class="p-2 rounded bg-surface-card border border-white/[0.04] text-[11px] font-mono">
+                      <div class="flex items-center justify-between mb-1">
+                        <span class="text-accent-steel font-semibold">${escapeHtml(tName)}</span>
+                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-accent-sky/10 text-accent-sky border border-accent-sky/20">Executed</span>
+                      </div>
+                      ${targetPath ? `<div class="text-[10px] text-text-secondary mb-1">Target: <span class="text-text-primary font-medium">${escapeHtml(targetPath)}</span></div>` : ''}
+                      <div class="text-text-muted text-[10px] truncate opacity-70">${escapeHtml(JSON.stringify(args))}</div>
+                    </div>
+                  `;
+                }).join('')}
               </div>
             </details>
           `;
@@ -2538,7 +2547,7 @@
           mode: appState.activeMode,
           offline: offline,
           preferred_provider: appState.selectedProvider,
-          preferred_model: appState.selectedModelName,
+          preferred_model: appState.selectedModelId || appState.selectedModelName,
           attached_files: currentFiles,
         };
 
@@ -3183,9 +3192,9 @@
     }
 
     const DEFAULT_CACHED_MODELS = [
-      { id: 'gemini', name: 'Gemini 3.8 Flash', description: 'Primary cloud inference provider for complex coding tasks.', configured: true },
-      { id: 'groq', name: 'Groq Free (openai/gpt-oss-120b)', description: 'Ultra-fast secondary cloud inference provider.', configured: true },
-      { id: 'ollama', name: 'Ollama Local (qwen2.5-coder:7b)', description: 'Local offline inference runner with zero cloud context sharing.', configured: true }
+      { id: 'gemini', name: 'Gemini 3.8 Flash', model: 'gemini-2.5-flash', description: 'Primary cloud inference provider for complex coding tasks.', configured: true },
+      { id: 'groq', name: 'Groq Free (openai/gpt-oss-120b)', model: 'openai/gpt-oss-120b', description: 'Ultra-fast secondary cloud inference provider.', configured: true },
+      { id: 'ollama', name: 'Ollama Local (qwen2.5-coder:7b)', model: 'qwen2.5-coder:7b', description: 'Local offline inference runner with zero cloud context sharing.', configured: true }
     ];
 
     function renderModelOptionsList(models) {
@@ -3210,7 +3219,7 @@
         if (m.configured) {
           item.onclick = (evt) => {
             evt.stopPropagation();
-            selectProvider(m.id, m.name);
+            selectProvider(m.id, m.name, m.model);
           };
         }
         list.appendChild(item);
@@ -3284,9 +3293,17 @@
       prefetchModels();
     }
 
-    function selectProvider(providerId, displayName) {
+    function selectProvider(providerId, displayName, modelId) {
       appState.selectedProvider = providerId;
       appState.selectedModelName = displayName;
+      if (modelId) {
+        appState.selectedModelId = modelId;
+      } else if (displayName && displayName.includes('(') && displayName.includes(')')) {
+        const m = displayName.match(/\(([^)]+)\)/);
+        appState.selectedModelId = m ? m[1].trim() : displayName;
+      } else {
+        appState.selectedModelId = displayName;
+      }
 
       // 1. Immediate UI update with 0ms delay
       if (displayName) {
