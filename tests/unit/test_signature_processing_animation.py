@@ -126,83 +126,90 @@ def test_particle_kinematics_and_loop_continuity():
         p2 = hex_v[(edge + 1) % 6]
         for k in range(7):
             u = k / 7.0
-            tx = p1[0] + (p2[0] - p1[0]) * u
-            ty = p1[1] + (p2[1] - p1[1]) * u
-            dx = tx - cx
-            dy = ty - cy
+            ox = p1[0] + (p2[0] - p1[0]) * u
+            oy = p1[1] + (p2[1] - p1[1]) * u
+            dx = ox - cx
+            dy = oy - cy
             r0 = math.hypot(dx, dy)
             theta0 = math.atan2(dy, dx) if r0 > 0.5 else (idx * 0.618033 * math.pi * 2)
 
-            travelR = 24 + ((idx * 19) % 28) + ((idx * 7) % 15)
+            travelDist = 18 + ((idx * 17) % 24) + ((idx * 7) % 13)
             curlSign = (1 if idx % 2 == 0 else -1) * (-1 if idx % 5 == 0 else 1)
-            curlAmount = 0.22 + ((idx * 11) % 9) / 28.0
-            thetaDissolve = theta0 + curlSign * curlAmount
+            curlAmount = 0.22 + ((idx * 13) % 9) / 28.0
+            endTheta = theta0 + curlSign * curlAmount
 
-            targetR = min(80, r0 + travelR)
-            endX = cx + math.cos(thetaDissolve) * targetR
-            endY = cy + math.sin(thetaDissolve) * targetR
-            dissolve_dx = endX - tx
-            dissolve_dy = endY - ty
-            arcBow = (3.0 + ((idx * 13) % 7)) * curlSign
-
-            startR = 26 + ((idx * 23) % 32) + ((idx * 5) % 18)
-            thetaStart = theta0 + curlSign * (0.32 + ((idx * 7) % 11) / 24.0)
-            sx = cx + math.cos(thetaStart) * startR
-            sy = cy + math.sin(thetaStart) * startR
-            startArcBow = (3.2 + ((idx * 9) % 6)) * curlSign
-            weight = 0.85 + ((idx % 5) * 0.08)
+            targetR = min(76, max(38, r0 + travelDist))
+            endX = cx + math.cos(endTheta) * targetR
+            endY = cy + math.sin(endTheta) * targetR
+            arcBow = (2.6 + ((idx * 11) % 6)) * curlSign
+            detachStart = ((idx * 37) % 100) / 100.0 * 0.40
+            returnStart = ((idx * 53) % 100) / 100.0 * 0.35
+            baseAlpha = 0.95
 
             particles.append({
-                "tx": tx, "ty": ty, "sx": sx, "sy": sy,
+                "ox": ox, "oy": oy,
+                "tx": ox, "ty": oy,
                 "endX": endX, "endY": endY,
-                "dissolve_dx": dissolve_dx, "dissolve_dy": dissolve_dy,
-                "arcBow": arcBow, "startArcBow": startArcBow,
-                "theta0": theta0, "thetaStart": thetaStart,
-                "weight": weight,
+                "arcBow": arcBow,
+                "theta0": theta0, "endTheta": endTheta,
+                "detachStart": detachStart,
+                "returnStart": returnStart,
+                "baseAlpha": baseAlpha,
             })
             idx += 1
 
     assert len(particles) == 42
 
-    # Verify all particle positions stay strictly within radius <= 82px from center (no canvas edge clipping)
+    # Verify all particle positions stay strictly within radius <= 78px from center (no canvas edge clipping)
     for pt in particles:
-        dist_start = math.hypot(pt["sx"] - cx, pt["sy"] - cy)
+        dist_start = math.hypot(pt["ox"] - cx, pt["oy"] - cy)
         dist_end = math.hypot(pt["endX"] - cx, pt["endY"] - cy)
-        assert dist_start <= 82, f"Start position {dist_start} exceeds 82px radius"
-        assert dist_end <= 82, f"End position {dist_end} exceeds 82px radius"
+        assert dist_start <= 78, f"Start position {dist_start} exceeds 78px radius"
+        assert dist_end <= 78, f"End position {dist_end} exceeds 78px radius"
 
-    # Evaluate particle at time t_ms
+    # Evaluate particle at time t_ms in 3800ms cycle
     def evaluate_particle(pt, t_ms):
-        t = t_ms % 2800
-        if t < 750:
-            p = t / 750.0
-            e = 1 - (1 - p) ** 3
-            curv = math.sin(p * math.pi) * pt["startArcBow"]
-            x = pt["sx"] + (pt["tx"] - pt["sx"]) * e - math.sin(pt["thetaStart"]) * curv
-            y = pt["sy"] + (pt["ty"] - pt["sy"]) * e + math.cos(pt["thetaStart"]) * curv
-            alpha = 0.15 + 0.85 * p
-        elif t < 1200:
-            x, y = pt["tx"], pt["ty"]
-            alpha = 1.0
-        elif t < 2050:
-            p = (t - 1200.0) / 850.0
-            e = p * (2 - p)
-            curv = math.sin(p * math.pi * 0.9) * pt["arcBow"]
-            x = pt["tx"] + pt["dissolve_dx"] * e * pt["weight"] - math.sin(pt["theta0"]) * curv
-            y = pt["ty"] + pt["dissolve_dy"] * e * pt["weight"] + math.cos(pt["theta0"]) * curv
-            alpha = max(0.0, 1.0 - p ** 1.25)
+        t = t_ms % 3800
+        if t < 900:
+            x, y = pt["ox"], pt["oy"]
+            alpha = pt["baseAlpha"] * 0.95
+        elif t < 1900:
+            p = (t - 900.0) / 1000.0
+            if p < pt["detachStart"]:
+                x, y = pt["ox"], pt["oy"]
+                alpha = pt["baseAlpha"] * 0.95
+            else:
+                localP = (p - pt["detachStart"]) / (1.0 - pt["detachStart"])
+                ease = localP * (2 - localP)
+                curv = math.sin(localP * math.pi * 0.85) * pt["arcBow"]
+                x = pt["ox"] + (pt["endX"] - pt["ox"]) * ease - math.sin(pt["theta0"]) * curv
+                y = pt["oy"] + (pt["endY"] - pt["oy"]) * ease + math.cos(pt["theta0"]) * curv
+                alpha = pt["baseAlpha"] * (0.95 - 0.20 * localP)
+        elif t < 2600:
+            p = (t - 1900.0) / 700.0
+            drift = 1.0 + 0.08 * math.sin(p * math.pi)
+            curv = math.sin(math.pi * 0.85 + p * 0.4) * pt["arcBow"]
+            x = pt["ox"] + (pt["endX"] - pt["ox"]) * drift - math.sin(pt["theta0"]) * curv
+            y = pt["oy"] + (pt["endY"] - pt["oy"]) * drift + math.cos(pt["theta0"]) * curv
+            alpha = pt["baseAlpha"] * (0.80 - 0.15 * math.sin(p * math.pi))
         else:
-            p = (t - 2050.0) / 750.0
-            k = (1 - math.cos(math.pi * p)) / 2
-            x = pt["endX"] * (1 - k) + pt["sx"] * k
-            y = pt["endY"] * (1 - k) + pt["sy"] * k
-            alpha = 0.15 * k
+            p = (t - 2600.0) / 1200.0
+            if p < pt["returnStart"]:
+                x, y = pt["endX"], pt["endY"]
+                alpha = pt["baseAlpha"] * 0.70
+            else:
+                localP = min(1.0, (p - pt["returnStart"]) / (1.0 - pt["returnStart"]))
+                ease = 1 - (1 - localP) ** 3
+                curv = math.sin(localP * math.pi) * pt["arcBow"] * 0.65
+                x = pt["endX"] + (pt["ox"] - pt["endX"]) * ease - math.sin(pt["theta0"]) * curv
+                y = pt["endY"] + (pt["oy"] - pt["endY"]) * ease + math.cos(pt["theta0"]) * curv
+                alpha = pt["baseAlpha"] * (0.70 + 0.25 * localP)
         return x, y, alpha
 
-    # Verify seamless C0 continuity at the 2800ms / 0ms loop boundary
+    # Verify seamless C0 continuity at the 3800ms / 0ms loop boundary
     p0 = particles[0]
     x_start, y_start, a_start = evaluate_particle(p0, 0)
-    x_end, y_end, a_end = evaluate_particle(p0, 2799.999)
+    x_end, y_end, a_end = evaluate_particle(p0, 3799.999)
 
     assert math.isclose(x_start, x_end, abs_tol=1e-2)
     assert math.isclose(y_start, y_end, abs_tol=1e-2)
@@ -210,7 +217,7 @@ def test_particle_kinematics_and_loop_continuity():
 
 
 def test_persistent_t_brandmark_geometry():
-    """Verify that drawVectorBrandmark and initParticles draw and sample the central T brandmark."""
+    """Verify that drawVectorBrandmark and sampleLogoParticles sample the complete TORQ brandmark."""
     content = INDEX_HTML_PATH.read_text(encoding="utf-8")
     
     # 1. drawVectorBrandmark must draw the central T horizontal bar and vertical stem
@@ -225,27 +232,28 @@ def test_persistent_t_brandmark_geometry():
     assert "cx + 8 * s, cy - 6 * s" in method_body
     assert "#38BDF8" in method_body  # Cyan accent node fill
     
-    # 3. initParticles must sample particles along T-bar and T-stem
-    init_body = content.split("initParticles() {")[1].split("start() {")[0]
-    assert "t_bar" in init_body
-    assert "t_stem" in init_body
-    assert "accent" in init_body
+    # 3. sampleLogoParticles must sample and classify T-bar, T-stem, and accent particles
+    sample_body = content.split("sampleLogoParticles() {")[1].split("start() {")[0]
+    assert "t_bar" in sample_body
+    assert "t_stem" in sample_body
+    assert "accent" in sample_body
+    assert "getImageData" in sample_body
 
 
-def test_continuous_t_visibility_and_opacity_floor():
-    """Verify that central T never drops below 0.35 opacity and reconstructs to 1.0."""
+def test_unified_brandmark_disintegration_and_reconstruction():
+    """Verify true physical pixel disintegration and pixel-by-pixel progressive reconstruction."""
     content = INDEX_HTML_PATH.read_text(encoding="utf-8")
     
     render_body = content.split("renderFrame(t) {")[1].split("updateProcessingStatus")[0]
     
-    # Opacity floor during Stage 3 dissolution
-    assert "vectorOpacity = Math.max(0.35" in render_body or "Math.max(0.35" in render_body
+    # Staggered detachment in Stage 2 (physical fracturing)
+    assert "detachStart" in render_body
     
-    # Solid hold at 1.0
-    assert "vectorOpacity = 1.0" in render_body
+    # Progressive return in Stage 4 (pixel-by-pixel assembly)
+    assert "returnStart" in render_body
     
-    # Reconstruction in Stage 4
-    assert "0.35 + 0.65" in render_body
+    # Solid hold at 1.0 in Stage 1
+    assert "this.drawVectorBrandmark(1.0, glow)" in render_body
     
     # Stop method renders full static brandmark
     stop_body = content.split("stop() {")[1].split("renderStatic() {")[0]

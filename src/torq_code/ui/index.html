@@ -467,6 +467,11 @@
             Inspecting workspace and preparing execution...
           </div>
 
+          <!-- Understated Status Typography (Image 1 Visual Direction) -->
+          <div class="text-[10px] text-text-muted/50 tracking-[0.25em] font-mono uppercase mt-2.5 select-none">
+            LIVE EXECUTION STATUS
+          </div>
+
         </div>
 
       </div>
@@ -1730,110 +1735,152 @@
       }
 
       initParticles() {
+        this.sampleLogoParticles();
+      }
+
+      sampleLogoParticles() {
         this.particles = [];
         const cx = 96;
         const cy = 96;
         const s = 84 / 36; // scale factor so visible brandmark height is 84px (matches 48x48 base)
+
+        // Off-screen canvas for true pixel sampling of complete TORQ emblem
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = 192;
+        offCanvas.height = 192;
+        const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+        if (!offCtx) return;
+
+        // 1. Draw Hexagon Gradient Stroke onto off-screen canvas
+        const hexGrad = offCtx.createLinearGradient(cx - 14 * s, cy - 18 * s, cx + 14 * s, cy + 18 * s);
+        hexGrad.addColorStop(0, '#38BDF8');
+        hexGrad.addColorStop(1, '#9BB8D5');
+
+        offCtx.beginPath();
+        offCtx.moveTo(cx, cy - 18 * s);
+        offCtx.lineTo(cx + 14 * s, cy - 10 * s);
+        offCtx.lineTo(cx + 14 * s, cy + 10 * s);
+        offCtx.lineTo(cx, cy + 18 * s);
+        offCtx.lineTo(cx - 14 * s, cy + 10 * s);
+        offCtx.lineTo(cx - 14 * s, cy - 10 * s);
+        offCtx.closePath();
+        offCtx.strokeStyle = hexGrad;
+        offCtx.lineWidth = 2.8;
+        offCtx.lineJoin = 'round';
+        offCtx.stroke();
+
+        // 2. Draw Central T (horizontal bar and vertical stem)
+        offCtx.beginPath();
+        offCtx.moveTo(cx - 8 * s, cy - 6 * s);
+        offCtx.lineTo(cx + 8 * s, cy - 6 * s);
+        offCtx.moveTo(cx, cy - 6 * s);
+        offCtx.lineTo(cx, cy + 10 * s);
+        offCtx.strokeStyle = '#F4F4F5';
+        offCtx.lineWidth = 3.0;
+        offCtx.lineCap = 'round';
+        offCtx.lineJoin = 'round';
+        offCtx.stroke();
+
+        // 3. Draw Cyan Accent Node
+        offCtx.beginPath();
+        offCtx.arc(cx + 8 * s, cy - 6 * s, 2.4 * s, 0, Math.PI * 2);
+        offCtx.fillStyle = '#38BDF8';
+        offCtx.fill();
+
+        // 4. Sample Visible Pixels
+        const img = offCtx.getImageData(0, 0, 192, 192);
+        const data = img.data;
+        const step = 2; // dense sampling grid
         let idx = 0;
 
-        const addP = (tx, ty, ptype, color, size) => {
-          const dx = tx - cx;
-          const dy = ty - cy;
-          const r0 = Math.hypot(dx, dy);
-          const theta0 = r0 > 0.5 ? Math.atan2(dy, dx) : (idx * 0.618033 * Math.PI * 2);
+        for (let y = 30; y < 162; y += step) {
+          for (let x = 30; x < 162; x += step) {
+            const i = (y * 192 + x) * 4;
+            const a = data[i + 3];
+            if (a > 45) {
+              const r = data[i];
+              const g = data[i + 1];
+              const b = data[i + 2];
+              const alphaNorm = Math.min(1.0, a / 255.0);
 
-          // Organic Circular Dispersal (Stage 3 Dissolution)
-          // Varied outward radial travel & subtle orbital curl
-          const travelR = 24 + ((idx * 19) % 28) + ((idx * 7) % 15);
-          const curlSign = (idx % 2 === 0 ? 1 : -1) * ((idx % 5 === 0) ? -1 : 1);
-          const curlAmount = 0.22 + ((idx * 11) % 9) / 28.0;
-          const thetaDissolve = theta0 + curlSign * curlAmount;
+              const ox = x;
+              const oy = y;
+              const dx = ox - cx;
+              const dy = oy - cy;
+              const r0 = Math.hypot(dx, dy);
+              const theta0 = r0 > 0.5 ? Math.atan2(dy, dx) : (idx * 0.618033 * Math.PI * 2);
 
-          // Target radius from center clamped safely within 80px (well inside 96px radius)
-          const targetR = Math.min(80, r0 + travelR);
-          const endX = cx + Math.cos(thetaDissolve) * targetR;
-          const endY = cy + Math.sin(thetaDissolve) * targetR;
-          const dissolve_dx = endX - tx;
-          const dissolve_dy = endY - ty;
-          const arcBow = (3.0 + ((idx * 13) % 7)) * curlSign;
+              // Organic Circular Dispersion Target
+              const travelDist = 18 + ((idx * 17) % 24) + ((idx * 7) % 13);
+              const curlSign = (idx % 2 === 0 ? 1 : -1) * ((idx % 5 === 0) ? -1 : 1);
+              const curlAmount = 0.22 + ((idx * 13) % 9) / 28.0;
+              const endTheta = theta0 + curlSign * curlAmount;
 
-          // Organic Reconstruction Scatter (Stage 1 Start Position)
-          const startR = 26 + ((idx * 23) % 32) + ((idx * 5) % 18);
-          const thetaStart = theta0 + curlSign * (0.32 + ((idx * 7) % 11) / 24.0);
-          const sx = cx + Math.cos(thetaStart) * startR;
-          const sy = cy + Math.sin(thetaStart) * startR;
-          const startArcBow = (3.2 + ((idx * 9) % 6)) * curlSign;
+              // Target radius clamped safely within 76px from center (no canvas edge clipping)
+              const targetR = Math.min(76, Math.max(38, r0 + travelDist));
+              const endX = cx + Math.cos(endTheta) * targetR;
+              const endY = cy + Math.sin(endTheta) * targetR;
+              const arcBow = (2.6 + ((idx * 11) % 6)) * curlSign;
 
-          this.particles.push({
-            tx, ty, sx, sy,
-            endX, endY,
-            dissolve_dx, dissolve_dy,
-            arcBow, startArcBow,
-            r0, theta0, thetaStart,
-            type: ptype,
-            color,
-            size,
-            weight: 0.85 + ((idx % 5) * 0.08)
-          });
-          idx++;
-        };
+              // Individual Staggered Timing for Genuine Physical Fragmentation
+              const detachStart = ((idx * 37) % 100) / 100.0 * 0.40; // 0.0 to 0.40
+              const returnStart = ((idx * 53) % 100) / 100.0 * 0.35; // 0.0 to 0.35
 
-        // Hexagon vertices in 192x192 coordinate space (center 96, 96; height 84px from y=54 to y=138)
-        const hex_v = [
-          [cx, cy - 18 * s],
-          [cx + 14 * s, cy - 10 * s],
-          [cx + 14 * s, cy + 10 * s],
-          [cx, cy + 18 * s],
-          [cx - 14 * s, cy + 10 * s],
-          [cx - 14 * s, cy - 10 * s]
-        ];
+              // Element classification for analytics and testing
+              let ptype = 'hex';
+              if (r > 230 && g > 230 && b > 230) {
+                ptype = Math.abs(oy - (cy - 6 * s)) < 4 ? 't_bar' : 't_stem';
+              } else if (r < 80 && g > 170 && b > 230 && Math.hypot(ox - (cx + 8 * s), oy - (cy - 6 * s)) < 8) {
+                ptype = 'accent';
+              }
 
-        // Sample 7 particles along each of 6 hexagon edges (42 particles)
-        for (let edge = 0; edge < 6; edge++) {
-          const p1 = hex_v[edge];
-          const p2 = hex_v[(edge + 1) % 6];
-          for (let k = 0; k < 7; k++) {
-            const u = k / 7.0;
-            const tx = p1[0] + (p2[0] - p1[0]) * u;
-            const ty = p1[1] + (p2[1] - p1[1]) * u;
-            const color = ty < cy ? '#38BDF8' : '#9BB8D5';
-            addP(tx, ty, 'hex', color, 2.6);
+              this.particles.push({
+                ox, oy,
+                tx: ox, ty: oy, // coordinate aliases
+                sx: endX, sy: endY,
+                endX, endY,
+                r0, theta0,
+                arcBow,
+                detachStart,
+                returnStart,
+                color: `rgba(${r},${g},${b},${alphaNorm.toFixed(2)})`,
+                rgb: [r, g, b],
+                baseAlpha: alphaNorm,
+                size: 2.2,
+                weight: 0.85 + ((idx % 5) * 0.08),
+                type: ptype,
+              });
+              idx++;
+            }
           }
         }
 
-        // T horizontal bar: (cx - 8*s, cy - 6*s) to (cx + 8*s, cy - 6*s) (9 particles)
-        for (let k = 0; k < 9; k++) {
-          const u = k / 8.0;
-          const tx = (cx - 8 * s) + (16 * s) * u;
-          const ty = cy - 6 * s;
-          addP(tx, ty, 't_bar', '#F4F4F5', 2.6);
-        }
-
-        // T vertical stem: (cx, cy - 6*s) to (cx, cy + 10*s) (8 particles)
-        for (let k = 0; k < 8; k++) {
-          const u = k / 7.0;
-          const tx = cx;
-          const ty = (cy - 6 * s) + (16 * s) * u;
-          addP(tx, ty, 't_stem', '#F4F4F5', 2.6);
-        }
-
-        // Accent dot at (cx + 8*s, cy - 6*s) (5 particles around it)
-        const dotAngles = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
-        for (let a of dotAngles) {
-          const tx = (cx + 8 * s) + Math.cos(a) * 2.6;
-          const ty = (cy - 6 * s) + Math.sin(a) * 2.6;
-          addP(tx, ty, 'accent', '#38BDF8', 2.8);
-        }
-        addP(cx + 8 * s, cy - 6 * s, 'accent', '#38BDF8', 3.0);
-
-        // Free-form organic ambient halo (16 particles, soft circular non-uniform distribution)
+        // Ambient floating halo particles for cosmic depth
         for (let k = 0; k < 16; k++) {
           const phi = (2 * Math.PI * k) / 16.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
-          const rad = 38 + ((k * 17) % 24);
-          const tx = cx + Math.cos(phi) * rad;
-          const ty = cy + Math.sin(phi) * rad;
-          const color = k % 2 === 0 ? '#38BDF8' : '#9BB8D5';
-          addP(tx, ty, 'ambient', color, 2.0);
+          const rad = 42 + ((k * 17) % 24);
+          const ox = cx + Math.cos(phi) * rad;
+          const oy = cy + Math.sin(phi) * rad;
+          const color = k % 2 === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(155,184,213,0.55)';
+          const endX = cx + Math.cos(phi + 0.3) * (rad + 12);
+          const endY = cy + Math.sin(phi + 0.3) * (rad + 12);
+
+          this.particles.push({
+            ox, oy,
+            tx: ox, ty: oy,
+            sx: endX, sy: endY,
+            endX, endY,
+            r0: rad, theta0: phi,
+            arcBow: 2.0,
+            detachStart: 0.1,
+            returnStart: 0.2,
+            color,
+            rgb: [56, 189, 248],
+            baseAlpha: 0.55,
+            size: 1.8,
+            weight: 1.0,
+            type: 'ambient',
+          });
         }
       }
 
@@ -1938,7 +1985,7 @@
       loop() {
         if (!this.isRunning) return;
         const now = performance.now();
-        const elapsed = (now - this.startTime) % 2800; // 2.8s loop
+        const elapsed = (now - this.startTime) % 3800; // 3.8s loop
         this.renderFrame(elapsed);
         this.animId = requestAnimationFrame(() => this.loop());
       }
@@ -1948,104 +1995,106 @@
         if (!ctx) return;
         ctx.clearRect(0, 0, 192, 192);
 
-        let vectorOpacity = 0;
-        let glowIntensity = 0;
-
-        // Helper to draw smooth organic micro-dots
-        const drawDot = (x, y, size, color, alpha, isAccent) => {
-          if (alpha <= 0.005) return;
+        // Helper to draw an individual sampled pixel particle
+        const drawPixel = (x, y, size, color, alpha) => {
+          if (alpha <= 0.01) return;
           ctx.save();
           ctx.globalAlpha = alpha;
           ctx.fillStyle = color;
-          if (isAccent) {
-            ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
-            ctx.shadowBlur = 4;
-          }
           ctx.beginPath();
           ctx.arc(x, y, size / 2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         };
 
-        // Stage 1: Brandmark Assembly / Convergence (0 - 750ms)
-        if (t < 750) {
-          const p = t / 750.0;
-          const e = 1 - Math.pow(1 - p, 3); // cubic ease-out
-          const pAlpha = 0.15 + 0.85 * p;
+        // STAGE 1: Solid Brandmark Hold (0 - 900ms)
+        // Complete TORQ emblem is crisp, recognized, with subtle breathing glow
+        if (t < 900) {
+          const p = t / 900.0;
+          const glow = 0.35 + 0.15 * Math.sin(p * Math.PI);
+          this.drawVectorBrandmark(1.0, glow);
 
-          // Draw converging particles along organic curved flight trajectories
+          // All particles rest on their original sampled logo coordinates
           for (let pt of this.particles) {
-            const curv = Math.sin(p * Math.PI) * pt.startArcBow;
-            const x = pt.sx + (pt.tx - pt.sx) * e - Math.sin(pt.thetaStart) * curv;
-            const y = pt.sy + (pt.ty - pt.sy) * e + Math.cos(pt.thetaStart) * curv;
-            const a = pt.type === 'ambient' ? pAlpha * 0.55 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+            drawPixel(pt.ox, pt.oy, pt.size, pt.color, pt.baseAlpha * 0.95);
           }
-
-          // Complete T brandmark ramps smoothly to 1.0 full visibility
-          vectorOpacity = 0.35 + 0.65 * p;
-          glowIntensity = 0.15 + 0.25 * p;
-          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
         }
-        // Stage 2: Solid Brandmark Hold (750 - 1200ms)
-        else if (t < 1200) {
-          const p = (t - 750.0) / 450.0;
-          glowIntensity = 0.35 + 0.15 * Math.sin(p * Math.PI);
-          vectorOpacity = 1.0;
+        // STAGE 2: True Pixel Disintegration (900 - 1900ms)
+        // Vector logo is completely disabled.
+        // Each sampled pixel physically breaks off and disperses outward.
+        else if (t < 1900) {
+          const p = (t - 900.0) / 1000.0; // 0.0 to 1.0
 
-          // Draw crisp complete vector brandmark
-          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
-
-          // Particles rest at brandmark geometry, ambient particles float gently
           for (let pt of this.particles) {
-            let x = pt.tx;
-            let y = pt.ty;
-            let a = 0.85;
-            if (pt.type === 'ambient') {
-              const floatOffset = Math.sin(p * Math.PI * 2) * 1.5;
-              x += Math.cos(pt.theta0) * floatOffset;
-              y += Math.sin(pt.theta0) * floatOffset;
-              a = 0.5;
+            let x = pt.ox;
+            let y = pt.oy;
+            let alpha = pt.baseAlpha;
+
+            if (p < pt.detachStart) {
+              // Particle is still resting at its original logo coordinate
+              x = pt.ox;
+              y = pt.oy;
+              alpha = pt.baseAlpha * 0.95;
+            } else {
+              // Particle has detached from the logo and is moving outward
+              const localP = (p - pt.detachStart) / (1.0 - pt.detachStart);
+              const ease = localP * (2 - localP); // quadratic ease-out
+              const curv = Math.sin(localP * Math.PI * 0.85) * pt.arcBow;
+              x = pt.ox + (pt.endX - pt.ox) * ease - Math.sin(pt.theta0) * curv;
+              y = pt.oy + (pt.endY - pt.oy) * ease + Math.cos(pt.theta0) * curv;
+              alpha = pt.baseAlpha * (0.95 - 0.20 * localP);
             }
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+
+            drawPixel(x, y, pt.size, pt.color, alpha);
           }
         }
-        // Stage 3: Organic Circular Pixel Dissolution (1200 - 2050ms)
-        else if (t < 2050) {
-          const p = (t - 1200.0) / 850.0;
-          const e = p * (2 - p); // quadratic ease-out
-          const pAlpha = Math.max(0.0, 1.0 - Math.pow(p, 1.35));
+        // STAGE 3: Peak Organic Circular Particle Dispersion (1900 - 2600ms)
+        // Complete T and hexagon are 100% absent as solid shapes.
+        // Free-form particle cloud drifts in dark space with organic micro-swirl.
+        else if (t < 2600) {
+          const p = (t - 1900.0) / 700.0; // 0.0 to 1.0
+          const drift = 1.0 + 0.08 * Math.sin(p * Math.PI);
+          const pAlpha = 0.80 - 0.15 * Math.sin(p * Math.PI);
 
-          // The central T remains continuously visible at reduced opacity (>= 0.35)
-          vectorOpacity = Math.max(0.35, 1.0 - 0.65 * Math.sin(p * Math.PI * 0.75));
-          glowIntensity = 0.15 * ((vectorOpacity - 0.35) / 0.65);
-          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
-
-          // Disperse outward along curved orbital radial trajectories
           for (let pt of this.particles) {
-            const curv = Math.sin(p * Math.PI * 0.9) * pt.arcBow;
-            const x = pt.tx + pt.dissolve_dx * e * pt.weight - Math.sin(pt.theta0) * curv;
-            const y = pt.ty + pt.dissolve_dy * e * pt.weight + Math.cos(pt.theta0) * curv;
-            const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+            const curv = Math.sin(Math.PI * 0.85 + p * 0.4) * pt.arcBow;
+            const x = pt.ox + (pt.endX - pt.ox) * drift - Math.sin(pt.theta0) * curv;
+            const y = pt.oy + (pt.endY - pt.oy) * drift + Math.cos(pt.theta0) * curv;
+            const alpha = pt.baseAlpha * pAlpha;
+            drawPixel(x, y, pt.size, pt.color, alpha);
           }
         }
-        // Stage 4: Reconstruction / Pre-Assembly (2050 - 2800ms)
+        // STAGE 4: Pixel-by-Pixel Progressive Reconstruction (2600 - 3800ms)
+        // Dispersed particles progressively return to their exact home positions.
+        // Hexagon outline, central T and cyan accent progressively coalesce and solidify.
         else {
-          const p = (t - 2050.0) / 750.0;
-          const k = (1 - Math.cos(Math.PI * p)) / 2;
-          const pAlpha = 0.15 * k;
-
-          // Reconstruct the complete original TORQ T brandmark seamlessly
-          vectorOpacity = 0.35 + 0.65 * k;
-          glowIntensity = 0.15 + 0.25 * k;
-          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
+          const p = (t - 2600.0) / 1200.0; // 0.0 to 1.0
 
           for (let pt of this.particles) {
-            const x = pt.endX * (1 - k) + pt.sx * k;
-            const y = pt.endY * (1 - k) + pt.sy * k;
-            const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+            let x = pt.endX;
+            let y = pt.endY;
+            let alpha = pt.baseAlpha * 0.70;
+
+            if (p < pt.returnStart) {
+              x = pt.endX;
+              y = pt.endY;
+              alpha = pt.baseAlpha * 0.70;
+            } else {
+              const localP = Math.min(1.0, (p - pt.returnStart) / (1.0 - pt.returnStart));
+              const ease = 1 - Math.pow(1 - localP, 3); // cubic ease-out
+              const curv = Math.sin(localP * Math.PI) * pt.arcBow * 0.65;
+              x = pt.endX + (pt.ox - pt.endX) * ease - Math.sin(pt.theta0) * curv;
+              y = pt.endY + (pt.oy - pt.endY) * ease + Math.cos(pt.theta0) * curv;
+              alpha = pt.baseAlpha * (0.70 + 0.25 * localP);
+            }
+
+            drawPixel(x, y, pt.size, pt.color, alpha);
+          }
+
+          // As particles lock home in final 10%, solid vector stroke takes over seamlessly
+          if (p >= 0.90) {
+            const solidProgress = (p - 0.90) / 0.10;
+            this.drawVectorBrandmark(solidProgress, 0.35 * solidProgress);
           }
         }
       }
