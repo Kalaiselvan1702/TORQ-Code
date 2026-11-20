@@ -239,6 +239,8 @@
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
       }
+      #torq-processing-canvas { display: none !important; }
+      #torq-processing-static { display: flex !important; }
     }
   </style>
 </head>
@@ -437,21 +439,45 @@
         <!-- Rendered Message Turns -->
         <div id="messages-list" class="max-w-[1180px] mx-auto w-full space-y-6"></div>
 
-        <!-- In-Progress Processing Card (Pulsing Indicator) -->
-        <div id="in-progress-card" class="hidden max-w-[1180px] mx-auto w-full">
-          <div class="agent-turn flex flex-col space-y-2">
-            <div class="flex items-center space-x-2 text-xs text-text-muted px-1">
-              <span class="w-2 h-2 rounded-full bg-accent-sky animate-ping"></span>
-              <span class="font-medium text-text-primary">TORQ CODE</span>
-              <span class="text-[10px] text-accent-steel font-mono" id="progress-mode-label">Agent Mode</span>
-            </div>
-            <div class="bg-surface-card border border-white/[0.08] rounded-2xl p-4 text-xs shadow-lg flex items-center space-x-3">
-              <i class="fa-solid fa-circle-notch fa-spin text-accent-steel text-sm"></i>
-              <div class="space-y-0.5">
-                <div class="text-text-primary font-medium" id="progress-status-text">Analyzing workspace and executing tool calls...</div>
-                <div class="text-text-muted text-[11px]">Evaluating observations in Docker Sandbox with fallback protection</div>
+        <!-- In-Progress Processing Card (Signature Brandmark Processing Animation) -->
+        <div id="in-progress-card" class="hidden max-w-[760px] mx-auto w-full my-4 px-4 transition-all duration-300">
+          <div class="bg-[#101116] border border-white/[0.08] rounded-2xl p-6 shadow-2xl backdrop-blur-md flex flex-col items-center justify-center text-center select-none relative overflow-hidden group">
+            
+            <!-- Subtle Radial Gradient Background Glow -->
+            <div class="absolute inset-0 bg-radial-gradient from-accent-sky/5 via-transparent to-transparent pointer-events-none opacity-40"></div>
+
+            <!-- Canvas Container -->
+            <div class="relative w-16 h-16 flex items-center justify-center mb-3">
+              <canvas id="torq-processing-canvas" width="64" height="64" class="w-16 h-16 block"></canvas>
+              <!-- Static vector fallback for prefers-reduced-motion -->
+              <div id="torq-processing-static" class="hidden w-16 h-16 items-center justify-center">
+                <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                  <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+                  <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
+                </svg>
               </div>
             </div>
+
+            <!-- Brand Header Row -->
+            <div class="flex items-center space-x-2 relative z-10">
+              <span class="font-sans font-semibold text-sm tracking-wide text-white uppercase">TORQ CODE</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-accent-sky animate-pulse"></span>
+              <span id="progress-mode-label" class="text-[11px] font-mono text-accent-steel uppercase tracking-wider">Agent</span>
+            </div>
+
+            <!-- Operational Activity Line -->
+            <div id="progress-status-text" class="text-xs text-text-secondary mt-2 font-sans leading-relaxed tracking-normal max-w-lg transition-opacity duration-200 relative z-10" aria-live="polite">
+              Inspecting workspace and preparing execution...
+            </div>
+
+            <!-- Live Execution Status Pill -->
+            <div class="mt-3 relative z-10">
+              <div id="progress-phase-badge" class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.06] text-[10px] text-text-muted tracking-widest font-mono uppercase">
+                <span id="progress-phase-text">LIVE EXECUTION STATUS</span>
+              </div>
+            </div>
+
           </div>
         </div>
 
@@ -1633,6 +1659,443 @@
       stream.scrollTop = stream.scrollHeight;
     }
 
+    // Signature Brandmark Processing Animation Engine
+    class TorqProcessingAnimation {
+      constructor(canvasId) {
+        this.canvasId = canvasId;
+        this.canvas = document.getElementById(canvasId);
+        this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
+        this.isRunning = false;
+        this.animId = null;
+        this.startTime = null;
+        this.particles = [];
+        this.dpr = window.devicePixelRatio || 1;
+        this.setupDpr();
+        this.initParticles();
+      }
+
+      setupDpr() {
+        if (!this.canvas) {
+          this.canvas = document.getElementById(this.canvasId);
+          if (this.canvas) this.ctx = this.canvas.getContext('2d');
+        }
+        if (!this.canvas || !this.ctx) return;
+        this.dpr = window.devicePixelRatio || 1;
+        this.canvas.width = 64 * this.dpr;
+        this.canvas.height = 64 * this.dpr;
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      }
+
+      initParticles() {
+        this.particles = [];
+        const s = 64 / 48; // scale from 48x48 to 64x64
+        let idx = 0;
+
+        const addP = (tx, ty, ptype, color, size) => {
+          const dx = tx - 32;
+          const dy = ty - 32;
+          const dist = Math.hypot(dx, dy);
+          const theta = dist > 0.1 ? Math.atan2(dy, dx) : (idx * 0.5);
+          const D = 14 + ((idx * 13) % 18);
+          const angleOffset = ((((idx * 7) % 11) - 5) / 10.0) * 0.7;
+          const theta_i = theta + angleOffset;
+          const sx = tx + Math.cos(theta_i) * D;
+          const sy = ty + Math.sin(theta_i) * D;
+          const dissolve_dx = Math.cos(theta_i + 0.25) * (D * 1.3);
+          const dissolve_dy = Math.sin(theta_i + 0.25) * (D * 1.3);
+
+          this.particles.push({
+            tx, ty, sx, sy, dissolve_dx, dissolve_dy,
+            type: ptype,
+            color,
+            size,
+            weight: 0.8 + ((idx % 5) * 0.1)
+          });
+          idx++;
+        };
+
+        // Hexagon vertices in 64x64 coordinate space
+        const hex_v = [
+          [24 * s, 6 * s],
+          [38 * s, 14 * s],
+          [38 * s, 34 * s],
+          [24 * s, 42 * s],
+          [10 * s, 34 * s],
+          [10 * s, 14 * s]
+        ];
+
+        // Sample 7 particles along each of 6 hexagon edges (42 particles)
+        for (let edge = 0; edge < 6; edge++) {
+          const p1 = hex_v[edge];
+          const p2 = hex_v[(edge + 1) % 6];
+          for (let k = 0; k < 7; k++) {
+            const u = k / 7.0;
+            const tx = p1[0] + (p2[0] - p1[0]) * u;
+            const ty = p1[1] + (p2[1] - p1[1]) * u;
+            const color = ty < 32 ? '#38BDF8' : '#9BB8D5';
+            addP(tx, ty, 'hex', color, 1.8);
+          }
+        }
+
+        // T horizontal bar: (16*s, 18*s) to (32*s, 18*s) (9 particles)
+        for (let k = 0; k < 9; k++) {
+          const u = k / 8.0;
+          const tx = 16 * s + (32 * s - 16 * s) * u;
+          const ty = 18 * s;
+          addP(tx, ty, 't_bar', '#F4F4F5', 1.8);
+        }
+
+        // T vertical stem: (24*s, 20*s) to (24*s, 34*s) (8 particles)
+        for (let k = 0; k < 8; k++) {
+          const u = k / 7.0;
+          const tx = 24 * s;
+          const ty = 20 * s + (34 * s - 20 * s) * u;
+          addP(tx, ty, 't_stem', '#F4F4F5', 1.8);
+        }
+
+        // Accent dot at (32*s, 18*s) (4 particles around it)
+        const dotAngles = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
+        for (let a of dotAngles) {
+          const tx = 32 * s + Math.cos(a) * 1.8;
+          const ty = 18 * s + Math.sin(a) * 1.8;
+          addP(tx, ty, 'accent', '#38BDF8', 2.0);
+        }
+
+        // Subtle outer orbit ring (12 particles)
+        for (let k = 0; k < 12; k++) {
+          const phi = (2 * Math.PI * k) / 12.0;
+          const tx = 32 + Math.cos(phi) * (22 * s);
+          const ty = 32 + Math.sin(phi) * (22 * s);
+          addP(tx, ty, 'orbit', '#475569', 1.4);
+        }
+      }
+
+      start() {
+        if (this.isRunning) return;
+        this.setupDpr();
+        const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (prefersReduced) {
+          this.renderStatic();
+          return;
+        }
+        this.isRunning = true;
+        this.startTime = performance.now();
+        this.loop();
+      }
+
+      stop() {
+        this.isRunning = false;
+        if (this.animId) {
+          cancelAnimationFrame(this.animId);
+          this.animId = null;
+        }
+        if (this.ctx) {
+          this.ctx.clearRect(0, 0, 64, 64);
+        }
+      }
+
+      renderStatic() {
+        if (!this.ctx) return;
+        this.ctx.clearRect(0, 0, 64, 64);
+        this.drawVectorBrandmark(1.0, 0.4);
+      }
+
+      drawVectorBrandmark(opacity, glowIntensity) {
+        if (opacity <= 0.01) return;
+        const ctx = this.ctx;
+        if (!ctx) return;
+        const s = 64 / 48;
+        ctx.save();
+        ctx.globalAlpha = opacity;
+
+        // Subtle outer orbit circle
+        ctx.beginPath();
+        ctx.arc(32, 32, 22 * s, 0, Math.PI * 2);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = `rgba(51, 65, 85, ${0.45 * opacity})`;
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Hexagon gradient stroke
+        const hexGrad = ctx.createLinearGradient(10 * s, 6 * s, 38 * s, 42 * s);
+        hexGrad.addColorStop(0, '#38BDF8');
+        hexGrad.addColorStop(1, '#9BB8D5');
+
+        ctx.beginPath();
+        ctx.moveTo(24 * s, 6 * s);
+        ctx.lineTo(38 * s, 14 * s);
+        ctx.lineTo(38 * s, 34 * s);
+        ctx.lineTo(24 * s, 42 * s);
+        ctx.lineTo(10 * s, 34 * s);
+        ctx.lineTo(10 * s, 14 * s);
+        ctx.closePath();
+        ctx.strokeStyle = hexGrad;
+        ctx.lineWidth = 2.0;
+        ctx.lineJoin = 'round';
+        if (glowIntensity > 0) {
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.4 * glowIntensity})`;
+          ctx.shadowBlur = 6 * glowIntensity;
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // T mark (horizontal bar and vertical stem)
+        ctx.beginPath();
+        ctx.moveTo(16 * s, 18 * s);
+        ctx.lineTo(32 * s, 18 * s);
+        ctx.moveTo(24 * s, 18 * s);
+        ctx.lineTo(24 * s, 34 * s);
+        ctx.strokeStyle = '#F4F4F5';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Accent Node (circle at 32*s, 18*s)
+        ctx.beginPath();
+        ctx.arc(32 * s, 18 * s, 2.5 * s, 0, Math.PI * 2);
+        ctx.fillStyle = '#38BDF8';
+        if (glowIntensity > 0) {
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.65 * glowIntensity})`;
+          ctx.shadowBlur = 8 * glowIntensity;
+        }
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      loop() {
+        if (!this.isRunning) return;
+        const now = performance.now();
+        const elapsed = (now - this.startTime) % 2800; // 2.8s loop
+        this.renderFrame(elapsed);
+        this.animId = requestAnimationFrame(() => this.loop());
+      }
+
+      renderFrame(t) {
+        const ctx = this.ctx;
+        if (!ctx) return;
+        ctx.clearRect(0, 0, 64, 64);
+
+        let vectorOpacity = 0;
+        let glowIntensity = 0;
+
+        // Stage 1: Brandmark Assembly (0 - 700ms)
+        if (t < 700) {
+          const p = t / 700.0;
+          const e = 1 - Math.pow(1 - p, 3); // cubic ease-out
+          const pAlpha = 0.2 + 0.8 * p;
+
+          // Draw converging particles
+          for (let pt of this.particles) {
+            const x = pt.sx + (pt.tx - pt.sx) * e;
+            const y = pt.sy + (pt.ty - pt.sy) * e;
+            ctx.save();
+            ctx.globalAlpha = pAlpha;
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(x - pt.size / 2), Math.round(y - pt.size / 2), pt.size, pt.size);
+            ctx.restore();
+          }
+
+          if (p > 0.7) {
+            vectorOpacity = (p - 0.7) / 0.3;
+            glowIntensity = vectorOpacity * 0.3;
+            this.drawVectorBrandmark(vectorOpacity, glowIntensity);
+          }
+        }
+        // Stage 2: Solid Brandmark (700 - 1150ms)
+        else if (t < 1150) {
+          const p = (t - 700.0) / 450.0;
+          glowIntensity = 0.3 + 0.2 * Math.sin(p * Math.PI);
+          vectorOpacity = 1.0;
+
+          // Draw vector brandmark
+          this.drawVectorBrandmark(vectorOpacity, glowIntensity);
+
+          // Subtle stationary tactile particles
+          for (let pt of this.particles) {
+            ctx.save();
+            ctx.globalAlpha = 0.85;
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(pt.tx - pt.size / 2), Math.round(pt.ty - pt.size / 2), pt.size, pt.size);
+            ctx.restore();
+          }
+        }
+        // Stage 3: Pixel Dissolution (1150 - 2000ms)
+        else if (t < 2000) {
+          const p = (t - 1150.0) / 850.0;
+          const e = p * (2 - p); // quadratic ease-out
+          const pAlpha = Math.max(0.0, 1.0 - Math.pow(p, 1.2));
+
+          // Vector stroke fades out immediately in the first 120ms
+          if (p < 0.15) {
+            vectorOpacity = 1.0 - (p / 0.15);
+            this.drawVectorBrandmark(vectorOpacity, 0.1);
+          }
+
+          // Dispersing square particles
+          for (let pt of this.particles) {
+            const x = pt.tx + pt.dissolve_dx * e * pt.weight;
+            const y = pt.ty + pt.dissolve_dy * e * pt.weight;
+            ctx.save();
+            ctx.globalAlpha = pAlpha;
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(x - pt.size / 2), Math.round(y - pt.size / 2), pt.size, pt.size);
+            ctx.restore();
+          }
+        }
+        // Stage 4: Reconstruction / Pre-Assembly (2000 - 2800ms)
+        else {
+          const p = (t - 2000.0) / 800.0;
+          // Smooth cosine interpolation from dissolve end point back to start scatter
+          const k = (1 - Math.cos(Math.PI * p)) / 2;
+          const pAlpha = 0.2 * k;
+
+          for (let pt of this.particles) {
+            const endX = pt.tx + pt.dissolve_dx * pt.weight;
+            const endY = pt.ty + pt.dissolve_dy * pt.weight;
+            const x = endX * (1 - k) + pt.sx * k;
+            const y = endY * (1 - k) + pt.sy * k;
+
+            ctx.save();
+            ctx.globalAlpha = pAlpha;
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(x - pt.size / 2), Math.round(y - pt.size / 2), pt.size, pt.size);
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    function updateProcessingStatus(phase, status) {
+      const statusEl = $('progress-status-text');
+      if (statusEl && status) {
+        statusEl.textContent = status;
+      }
+      const phaseEl = $('progress-phase-text');
+      if (phaseEl && phase) {
+        phaseEl.textContent = phase;
+      }
+    }
+
+    function mapEventToStatus(ev, mode) {
+      if (!ev || !ev.event_type) return null;
+      const et = ev.event_type;
+      const data = ev.data || {};
+
+      switch (et) {
+        case 'agent.started':
+          return { phase: 'INITIALIZING', text: 'Initializing execution context...' };
+
+        case 'agent.resumed':
+          return { phase: 'RESUMING', text: 'Resuming from saved checkpoint...' };
+
+        case 'agent.thinking':
+          if (mode === 'ask') {
+            return { phase: 'RETRIEVAL & SYNTHESIS', text: 'Synthesizing response from codebase context...' };
+          } else if (mode === 'plan') {
+            return { phase: 'PLANNING', text: 'Analyzing requirements and drafting implementation steps...' };
+          } else {
+            return { phase: 'EVALUATING OBSERVATIONS', text: 'Evaluating workspace observations and planning next action...' };
+          }
+
+        case 'agent.tool_started':
+        case 'tool.started': {
+          const tool = data.tool || data.name || '';
+          const args = data.arguments || data.args || {};
+          const target = args.path || args.file_path || args.test_path || args.query || args.directory || '';
+          const baseName = target ? target.replace(/\\/g, '/').split('/').filter(Boolean).pop() : '';
+
+          if (tool === 'list_files') {
+            return { phase: 'WORKSPACE INSPECTION', text: baseName && baseName !== '.' ? `Listing files in ${baseName}...` : 'Discovering workspace files...' };
+          } else if (tool === 'read_file') {
+            return { phase: 'WORKSPACE INSPECTION', text: baseName ? `Reading ${baseName}...` : 'Reading source files...' };
+          } else if (tool === 'search_in_files' || tool === 'find_by_name') {
+            return { phase: 'WORKSPACE INSPECTION', text: target ? `Searching codebase for "${target}"...` : 'Searching codebase...' };
+          } else if (tool === 'create_file') {
+            return { phase: 'FILE CREATION', text: baseName ? `Creating ${baseName}...` : 'Creating file...' };
+          } else if (tool === 'edit_file') {
+            return { phase: 'FILE MODIFICATION', text: baseName ? `Updating ${baseName}...` : 'Modifying file...' };
+          } else if (tool === 'delete_file') {
+            return { phase: 'FILE DELETION', text: baseName ? `Removing ${baseName}...` : 'Deleting file...' };
+          } else if (tool === 'create_directory') {
+            return { phase: 'DIRECTORY CREATION', text: baseName ? `Creating directory ${baseName}/...` : 'Creating directory...' };
+          } else if (tool === 'run_pytest') {
+            return { phase: 'SANDBOX EXECUTION', text: baseName ? `Running test suite on ${baseName}...` : 'Running test suite in Docker Sandbox...' };
+          } else if (tool === 'run_python_compile') {
+            return { phase: 'VERIFICATION', text: baseName ? `Compiling ${baseName}...` : 'Validating Python syntax and compilation...' };
+          } else {
+            return { phase: 'TOOL EXECUTION', text: `Executing ${tool}...` };
+          }
+        }
+
+        case 'file.created': {
+          const p = data.path || '';
+          const base = p.replace(/\\/g, '/').split('/').filter(Boolean).pop();
+          return { phase: 'FILE CREATED', text: `Created ${base || 'file'}` };
+        }
+
+        case 'file.updated': {
+          const p = data.path || '';
+          const base = p.replace(/\\/g, '/').split('/').filter(Boolean).pop();
+          return { phase: 'FILE MODIFIED', text: `Updated ${base || 'file'}` };
+        }
+
+        case 'file.deleted': {
+          const p = data.path || '';
+          const base = p.replace(/\\/g, '/').split('/').filter(Boolean).pop();
+          return { phase: 'FILE DELETED', text: `Removed ${base || 'file'}` };
+        }
+
+        case 'checklist.item.started': {
+          const title = data.task && data.task.title ? cleanChecklistTitle(data.task.title) : '';
+          return { phase: 'LIVE EXECUTION', text: title ? `Executing: ${title}` : 'Executing checklist task...' };
+        }
+
+        case 'checklist.item.completed': {
+          const title = data.task && data.task.title ? cleanChecklistTitle(data.task.title) : '';
+          return { phase: 'STEP COMPLETED', text: title ? `Completed: ${title}` : 'Step completed successfully' };
+        }
+
+        case 'checklist.updated':
+        case 'checklist.created':
+          return { phase: 'PLANNING', text: 'Updating execution checklist and plan...' };
+
+        case 'sandbox.test_completed':
+          return { phase: 'SANDBOX VERIFIED', text: 'Test execution finished in Docker Sandbox' };
+
+        case 'sandbox.failed':
+          return { phase: 'SANDBOX EXECUTION', text: 'Docker test run completed with issues' };
+
+        case 'workspace.changes_approved':
+          return { phase: 'COMMITTING CHANGES', text: 'Applying approved changes to workspace...' };
+
+        case 'workspace.changes_discarded':
+          return { phase: 'DISCARDING CHANGES', text: 'Discarding sandbox modifications...' };
+
+        case 'agent.paused':
+          return { phase: 'PAUSED', text: 'Execution paused. Changes in isolated sandbox preserved.' };
+
+        case 'agent.cancelled':
+          return { phase: 'CANCELLED', text: 'Execution cancelled.' };
+
+        case 'agent.completed':
+        case 'task.completed':
+          return { phase: 'FINALIZING', text: 'Finalizing task results and updating memory...' };
+
+        case 'agent.failed':
+        case 'tool.failed':
+          if (data.error) {
+            return { phase: 'FAILED', text: `Error: ${data.error.slice(0, 80)}` };
+          }
+          return { phase: 'FAILED', text: 'Operation failed.' };
+
+        default:
+          return null;
+      }
+    }
+
     // SSE Event Streaming
     appState.activeEventSource = null;
 
@@ -1658,17 +2121,13 @@
     function handleLiveRunEvent(ev) {
       if (!ev || !ev.event_type) return;
 
-      if (ev.event_type === 'agent.thinking') {
-        const statusEl = $('progress-status-text');
-        if (statusEl && ev.data && ev.data.thought) {
-          statusEl.textContent = ev.data.thought.slice(0, 90) + '...';
-        }
-      } else if (ev.event_type === 'agent.tool_started') {
-        const statusEl = $('progress-status-text');
-        if (statusEl && ev.data) {
-          statusEl.textContent = `Running ${ev.data.tool}...`;
-        }
-      } else if (ev.event_type === 'file.created' || ev.event_type === 'file.updated') {
+      // Update dynamic operational status and phase
+      const statusUpdate = mapEventToStatus(ev, appState.activeMode);
+      if (statusUpdate) {
+        updateProcessingStatus(statusUpdate.phase, statusUpdate.text);
+      }
+
+      if (ev.event_type === 'file.created' || ev.event_type === 'file.updated') {
         const filePath = ev.data.path;
         if (filePath) {
           if (!appState.files.includes(filePath)) {
@@ -1741,11 +2200,6 @@
       } else if (ev.event_type === 'task.created') {
         if (ev.data && ev.data.task) {
           $('wm-goal').textContent = ev.data.task;
-        }
-      } else if (ev.event_type === 'tool.started') {
-        const statusEl = $('progress-status-text');
-        if (statusEl && ev.data) {
-          statusEl.textContent = `Running ${ev.data.tool}...`;
         }
       } else if (ev.event_type === 'agent.completed' || ev.event_type === 'agent.paused') {
         if (appState.activeEventSource) {
@@ -2001,6 +2455,7 @@
       } catch (err) {}
 
       // Hide progress card and render single authoritative paused card
+      if (window.torqAnimation) window.torqAnimation.stop();
       $('in-progress-card').classList.add('hidden');
       if (runId) {
         appendPausedCard({ run_id: runId });
@@ -2046,10 +2501,27 @@
       updateSendButtonState();
 
       const progressCard = $('in-progress-card');
-      $('progress-mode-label').textContent = `${appState.activeMode.toUpperCase()} Mode`;
-      const statusText = $('progress-status-text');
-      if (statusText) statusText.textContent = 'Initializing agent and analyzing workspace...';
+      $('progress-mode-label').textContent = `${appState.activeMode.toUpperCase()}`;
+
+      const isResuming = task.toLowerCase() === 'continue' || task.toLowerCase().startsWith('continue ');
+      let initialPhase = 'LIVE EXECUTION STATUS';
+      let initialStatus = 'Inspecting workspace and preparing execution...';
+      if (isResuming) {
+        initialPhase = 'RESUMING EXECUTION';
+        initialStatus = 'Resuming from saved checkpoint and verifying workspace state...';
+      } else if (appState.activeMode === 'ask') {
+        initialPhase = 'RETRIEVAL & SYNTHESIS';
+        initialStatus = 'Analyzing codebase context to answer your question...';
+      } else if (appState.activeMode === 'plan') {
+        initialPhase = 'PLANNING';
+        initialStatus = 'Inspecting workspace and preparing execution plan...';
+      }
+
+      updateProcessingStatus(initialPhase, initialStatus);
       progressCard.classList.remove('hidden');
+      if (window.torqAnimation) {
+        window.torqAnimation.start();
+      }
       const stream = $('chat-stream');
       stream.scrollTop = stream.scrollHeight;
 
@@ -2083,6 +2555,7 @@
         }
 
         const data = await res.json();
+        if (window.torqAnimation) window.torqAnimation.stop();
         progressCard.classList.add('hidden');
         if (data.phase === 'paused') {
           appendPausedCard(data);
@@ -2094,6 +2567,7 @@
         fetchFiles();
         fetchSessions();
       } catch (err) {
+        if (window.torqAnimation) window.torqAnimation.stop();
         progressCard.classList.add('hidden');
         if (err.name === 'AbortError') {
           // Handled cleanly by stopExecution() without duplicate card
@@ -2101,6 +2575,7 @@
           appendErrorCard(err.message, task);
         }
       } finally {
+        if (window.torqAnimation) window.torqAnimation.stop();
         if (appState.activeEventSource) {
           try { appState.activeEventSource.close(); } catch (e) {}
           appState.activeEventSource = null;
@@ -3291,6 +3766,7 @@
     }
 
     // App Boot
+    window.torqAnimation = new TorqProcessingAnimation('torq-processing-canvas');
     initWorkspaceWatcherStream();
     prefetchModels();
     fetchStatus();
