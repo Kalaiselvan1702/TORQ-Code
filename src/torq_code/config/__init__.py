@@ -26,15 +26,20 @@ class ProviderName(str, enum.Enum):
     OLLAMA = "ollama"
 
 
+# Project Root and Canonical .env Resolution
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_PROJECT_ENV = _PROJECT_ROOT / ".env"
+
+
 class Settings(BaseSettings):
     """TORQ CODE runtime settings.
 
-    Loaded from environment variables and .env file.
+    Loaded from environment variables and project-root .env file.
     Secrets are never logged or exposed through CLI output.
     """
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_PROJECT_ENV, ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

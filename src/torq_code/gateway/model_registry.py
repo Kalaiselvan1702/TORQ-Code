@@ -121,10 +121,10 @@ CANONICAL_MODELS: list[ModelSpec] = [
         order=1,
         description="High-throughput Groq cloud inference & coding (GROQ_API_KEY)",
     ),
-    # 2. Groq Qwen 3.8 27B
+    # 2. Groq Qwen3.8-Coder 27B
     ModelSpec(
         key="groq_qwen_3_8_27b",
-        display_name="Groq Qwen 3.8 27B",
+        display_name="Groq Qwen3.8-Coder 27B",
         provider="groq",
         model_id="qwen/qwen3.8-27b",
         credential_env_var="GROQ_QWEN_API_KEY",

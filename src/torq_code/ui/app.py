@@ -427,9 +427,14 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "active_provider": active_prov,
             "cloud_inference": state_store.get("allow_cloud_inference", live_settings.allow_cloud_inference),
             "cloud_code_context": state_store.get("allow_cloud_code_context", live_settings.allow_cloud_code_context),
-            "active_model": live_settings.ollama_model if active_prov == "ollama" else (
-                live_settings.gemini_model if active_prov == "gemini" else live_settings.groq_model
+            "active_model": state_store.get("preferred_model") or (
+                live_settings.ollama_model if active_prov == "ollama" else (
+                    live_settings.gemini_model if active_prov == "gemini" else live_settings.groq_model
+                )
             ),
+            "preferred_provider": state_store.get("preferred_provider"),
+            "preferred_model": state_store.get("preferred_model"),
+            "preferred_model_key": state_store.get("preferred_model_key"),
             "docker_sandbox": docker_status,
             "knowledge_base": {
                 "facts_count": len(kb.global_facts),

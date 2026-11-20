@@ -136,6 +136,12 @@ class ModelGateway:
                         f"Groq API key for model '{request.model}' not configured",
                         provider=provider_name.value,
                     )
+                    # Prevent silent fallback to other providers when Qwen or a specific Groq model is explicitly requested
+                    if request.provider == "groq" or (request.model and "qwen" in request.model.lower()):
+                        raise ProviderAuthError(
+                            f"GROQ_QWEN_API_KEY is not configured for model '{request.model}'. Please configure it in .env",
+                            provider=provider_name.value,
+                        )
                     continue
             elif not provider.is_configured():
                 logger.debug("Skipping %s: not configured", provider_name.value)

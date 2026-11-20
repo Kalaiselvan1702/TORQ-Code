@@ -369,8 +369,8 @@ def test_ui_api_models_four_options_order(tmp_path: Path) -> None:
     assert models[0]["model"] == "openai/gpt-oss-120b"
     assert models[0]["configured"] is True
 
-    # 2: Groq Qwen 3.8 27B
-    assert models[1]["name"] == "Groq Qwen 3.8 27B"
+    # 2: Groq Qwen3.8-Coder 27B
+    assert models[1]["name"] == "Groq Qwen3.8-Coder 27B"
     assert models[1]["model"] == "qwen/qwen3.8-27b"
     assert models[1]["configured"] is False  # Key is None
     assert models[1]["preview"] is True

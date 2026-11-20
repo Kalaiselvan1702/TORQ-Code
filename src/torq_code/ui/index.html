@@ -1728,10 +1728,14 @@
           if (this.canvas) this.ctx = this.canvas.getContext('2d');
         }
         if (!this.canvas || !this.ctx) return;
-        this.dpr = window.devicePixelRatio || 1;
+        this.dpr = Math.max(window.devicePixelRatio || 1, 2);
         this.canvas.width = 192 * this.dpr;
         this.canvas.height = 192 * this.dpr;
+        this.canvas.style.width = '192px';
+        this.canvas.style.height = '192px';
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        this.ctx.imageSmoothingEnabled = true;
+        this.ctx.imageSmoothingQuality = 'high';
       }
 
       initParticles() {
@@ -1740,18 +1744,24 @@
 
       sampleLogoParticles() {
         this.particles = [];
-        const cx = 96;
-        const cy = 96;
-        const s = 84 / 36; // scale factor so visible brandmark height is 84px (matches 48x48 base)
+        const cx_css = 96;
+        const cy_css = 96;
+        const s_css = 84 / 36; // scale factor for 192 CSS canvas (84px height)
 
-        // Off-screen canvas for true pixel sampling of complete TORQ emblem
+        // Off-screen canvas for high-resolution 2x supersampled pixel sampling
         const offCanvas = document.createElement('canvas');
-        offCanvas.width = 192;
-        offCanvas.height = 192;
+        offCanvas.width = 384;
+        offCanvas.height = 384;
         const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
         if (!offCtx) return;
+        offCtx.imageSmoothingEnabled = true;
+        offCtx.imageSmoothingQuality = 'high';
 
-        // 1. Draw Hexagon Gradient Stroke onto off-screen canvas
+        const cx = 192;
+        const cy = 192;
+        const s = 168 / 36; // 2x vector scale
+
+        // 1. Draw Hexagon Gradient Stroke onto high-res off-screen canvas
         const hexGrad = offCtx.createLinearGradient(cx - 14 * s, cy - 18 * s, cx + 14 * s, cy + 18 * s);
         hexGrad.addColorStop(0, '#38BDF8');
         hexGrad.addColorStop(1, '#9BB8D5');
@@ -1765,7 +1775,7 @@
         offCtx.lineTo(cx - 14 * s, cy - 10 * s);
         offCtx.closePath();
         offCtx.strokeStyle = hexGrad;
-        offCtx.lineWidth = 2.8;
+        offCtx.lineWidth = 4.8;
         offCtx.lineJoin = 'round';
         offCtx.stroke();
 
@@ -1776,7 +1786,7 @@
         offCtx.moveTo(cx, cy - 6 * s);
         offCtx.lineTo(cx, cy + 10 * s);
         offCtx.strokeStyle = '#F4F4F5';
-        offCtx.lineWidth = 3.0;
+        offCtx.lineWidth = 5.6;
         offCtx.lineCap = 'round';
         offCtx.lineJoin = 'round';
         offCtx.stroke();
@@ -1787,15 +1797,15 @@
         offCtx.fillStyle = '#38BDF8';
         offCtx.fill();
 
-        // 4. Sample Visible Pixels
-        const img = offCtx.getImageData(0, 0, 192, 192);
+        // 4. Sample High-Resolution Visible Pixels with subpixel coordinate precision
+        const img = offCtx.getImageData(0, 0, 384, 384);
         const data = img.data;
-        const step = 2; // dense sampling grid
+        const step = 3; // fine subpixel grid step in 384 space (1.5 in CSS space)
         let idx = 0;
 
-        for (let y = 30; y < 162; y += step) {
-          for (let x = 30; x < 162; x += step) {
-            const i = (y * 192 + x) * 4;
+        for (let y = 60; y < 324; y += step) {
+          for (let x = 60; x < 324; x += step) {
+            const i = (y * 384 + x) * 4;
             const a = data[i + 3];
             if (a > 45) {
               const r = data[i];
@@ -1803,10 +1813,11 @@
               const b = data[i + 2];
               const alphaNorm = Math.min(1.0, a / 255.0);
 
-              const ox = x;
-              const oy = y;
-              const dx = ox - cx;
-              const dy = oy - cy;
+              // Subpixel coordinates mapped back to 192 CSS canvas
+              const ox = x / 2.0;
+              const oy = y / 2.0;
+              const dx = ox - cx_css;
+              const dy = oy - cy_css;
               const r0 = Math.hypot(dx, dy);
               const theta0 = r0 > 0.5 ? Math.atan2(dy, dx) : (idx * 0.618033 * Math.PI * 2);
 
@@ -1818,8 +1829,8 @@
 
               // Target radius clamped safely within 76px from center (no canvas edge clipping)
               const targetR = Math.min(76, Math.max(38, r0 + travelDist));
-              const endX = cx + Math.cos(endTheta) * targetR;
-              const endY = cy + Math.sin(endTheta) * targetR;
+              const endX = cx_css + Math.cos(endTheta) * targetR;
+              const endY = cy_css + Math.sin(endTheta) * targetR;
               const arcBow = (2.6 + ((idx * 11) % 6)) * curlSign;
 
               // Individual Staggered Timing for Genuine Physical Fragmentation
@@ -1829,8 +1840,8 @@
               // Element classification for analytics and testing
               let ptype = 'hex';
               if (r > 230 && g > 230 && b > 230) {
-                ptype = Math.abs(oy - (cy - 6 * s)) < 4 ? 't_bar' : 't_stem';
-              } else if (r < 80 && g > 170 && b > 230 && Math.hypot(ox - (cx + 8 * s), oy - (cy - 6 * s)) < 8) {
+                ptype = Math.abs(oy - (cy_css - 6 * s_css)) < 4 ? 't_bar' : 't_stem';
+              } else if (r < 80 && g > 170 && b > 230 && Math.hypot(ox - (cx_css + 8 * s_css), oy - (cy_css - 6 * s_css)) < 8) {
                 ptype = 'accent';
               }
 
@@ -1846,7 +1857,7 @@
                 color: `rgba(${r},${g},${b},${alphaNorm.toFixed(2)})`,
                 rgb: [r, g, b],
                 baseAlpha: alphaNorm,
-                size: 2.2,
+                size: 2.0,
                 weight: 0.85 + ((idx % 5) * 0.08),
                 type: ptype,
               });
@@ -1859,11 +1870,11 @@
         for (let k = 0; k < 16; k++) {
           const phi = (2 * Math.PI * k) / 16.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
           const rad = 42 + ((k * 17) % 24);
-          const ox = cx + Math.cos(phi) * rad;
-          const oy = cy + Math.sin(phi) * rad;
+          const ox = cx_css + Math.cos(phi) * rad;
+          const oy = cy_css + Math.sin(phi) * rad;
           const color = k % 2 === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(155,184,213,0.55)';
-          const endX = cx + Math.cos(phi + 0.3) * (rad + 12);
-          const endY = cy + Math.sin(phi + 0.3) * (rad + 12);
+          const endX = cx_css + Math.cos(phi + 0.3) * (rad + 12);
+          const endY = cy_css + Math.sin(phi + 0.3) * (rad + 12);
 
           this.particles.push({
             ox, oy,
@@ -2337,6 +2348,18 @@
       }
     }
 
+    function getModelDisplayName(modelIdOrKey) {
+      if (!modelIdOrKey) return 'Local';
+      const models = (appState.models && appState.models.length) ? appState.models : DEFAULT_CACHED_MODELS;
+      const found = models.find(m => m.model === modelIdOrKey || m.key === modelIdOrKey || m.id === modelIdOrKey);
+      if (found && found.name) return found.name;
+      if (modelIdOrKey === 'qwen/qwen3.8-27b' || modelIdOrKey === 'groq_qwen_3_8_27b') return 'Groq Qwen3.8-Coder 27B';
+      if (modelIdOrKey === 'openai/gpt-oss-120b' || modelIdOrKey === 'groq_gpt_oss_120b') return 'Groq GPT-OSS 120B';
+      if (modelIdOrKey === 'gemini-3.8-flash' || modelIdOrKey === 'gemini_3_8_flash') return 'Gemini 3.8 Flash';
+      if (modelIdOrKey === 'qwen2.5-coder:7b' || modelIdOrKey === 'ollama_qwen2_5_coder_7b') return 'Ollama Qwen2.5-Coder 7B';
+      return modelIdOrKey;
+    }
+
     function appendAgentCard(response) {
       if (!response) return;
       const list = $('messages-list');
@@ -2467,11 +2490,11 @@
             </svg>
             <span class="font-medium text-text-primary">TORQ CODE</span>
             ${response.fallback_used ? `
-              <span class="text-[10px] text-accent-amber font-mono bg-accent-amber/10 px-1.5 py-0.5 rounded border border-accent-amber/20" title="Fallback from ${escapeHtml(response.requested_model || 'Primary')}: ${escapeHtml(response.fallback_reason || '')}">
-                ${escapeHtml(response.requested_model || 'Primary')} → Fallback: ${escapeHtml(response.active_model || 'Local')}
+              <span class="text-[10px] text-accent-amber font-mono bg-accent-amber/10 px-1.5 py-0.5 rounded border border-accent-amber/20" title="Fallback from ${escapeHtml(getModelDisplayName(response.requested_model) || 'Primary')}: ${escapeHtml(response.fallback_reason || '')}">
+                ${escapeHtml(getModelDisplayName(response.requested_model) || 'Primary')} → Fallback: ${escapeHtml(getModelDisplayName(response.active_model) || 'Local')}
               </span>
             ` : `
-              <span class="text-[10px] text-text-muted font-mono">(${escapeHtml(response.active_model || 'Local')})</span>
+              <span class="text-[10px] text-text-muted font-mono">(${escapeHtml(getModelDisplayName(response.active_model) || 'Local')})</span>
             `}
             <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-text-secondary uppercase font-mono">${response.mode || 'agent'}</span>
           </div>
@@ -2919,14 +2942,28 @@
         appState.isOfflineOnly = !!data.offline_only;
         updateOfflinePillUI(appState.isOfflineOnly);
 
-        if (appState.isOfflineOnly) {
-          $('active-model-name').textContent = 'Ollama Local (qwen2.5-coder:7b)';
+        if (appState.selectedModelName) {
+          $('active-model-name').textContent = appState.selectedModelName;
+        } else if (data.preferred_model || data.preferred_model_key) {
+          const matched = (appState.models || DEFAULT_CACHED_MODELS).find(m => m.model === data.preferred_model || m.key === data.preferred_model_key);
+          if (matched) {
+            appState.selectedModelName = matched.name;
+            appState.selectedModelKey = matched.key;
+            appState.selectedModelId = matched.model;
+            $('active-model-name').textContent = matched.name;
+          }
+        } else if (appState.isOfflineOnly) {
+          $('active-model-name').textContent = 'Ollama Qwen2.5-Coder 7B';
         } else if (data.active_provider === 'gemini') {
           $('active-model-name').textContent = 'Gemini 3.8 Flash';
         } else if (data.active_provider === 'groq') {
-          $('active-model-name').textContent = 'Groq Free (openai/gpt-oss-120b)';
+          if (data.active_model === 'qwen/qwen3.8-27b') {
+            $('active-model-name').textContent = 'Groq Qwen3.8-Coder 27B';
+          } else {
+            $('active-model-name').textContent = 'Groq GPT-OSS 120B';
+          }
         } else {
-          $('active-model-name').textContent = 'Ollama Local (qwen2.5-coder:7b)';
+          $('active-model-name').textContent = 'Ollama Qwen2.5-Coder 7B';
         }
 
         // Recent Workspaces for Switcher
@@ -3364,7 +3401,7 @@
         key: 'groq_qwen_3_8_27b',
         id: 'groq_qwen_3_8_27b',
         provider: 'groq',
-        name: 'Groq Qwen 3.8 27B',
+        name: 'Groq Qwen3.8-Coder 27B',
         model: 'qwen/qwen3.8-27b',
         description: 'Groq Preview multimodal agentic coding & reasoning (GROQ_QWEN_API_KEY)',
         configured: false,
