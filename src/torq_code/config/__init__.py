@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # ── Groq Provider ──────────────────────────────────────────────
     groq_api_key: Optional[str] = Field(default=None, repr=False)
     groq_model: str = "openai/gpt-oss-120b"
+    groq_qwen_api_key: Optional[str] = Field(default=None, repr=False)
+    groq_qwen_model: str = "qwen/qwen3.8-27b"
+    enable_live_groq_qwen_tests: bool = Field(default=False)
 
     # ── Ollama Provider ────────────────────────────────────────────
     ollama_base_url: str = "http://localhost:11434"
@@ -96,14 +99,38 @@ class Settings(BaseSettings):
             )
         return self
 
+    def resolve_groq_credential(self, model_id: str) -> Optional[str]:
+        """Resolve the specific Groq API credential mapped to model_id.
+
+        Credential mapping:
+        - openai/gpt-oss-120b -> GROQ_API_KEY
+        - qwen/qwen3.8-27b -> GROQ_QWEN_API_KEY
+        """
+        if "qwen" in model_id.lower():
+            return self.groq_qwen_api_key
+        return self.groq_api_key
+
     def is_provider_configured(self, provider: ProviderName) -> bool:
         """Check whether a provider has the minimum required configuration."""
         if provider == ProviderName.GEMINI:
             return bool(self.gemini_api_key)
         if provider == ProviderName.GROQ:
-            return bool(self.groq_api_key)
+            return bool(self.groq_api_key) or bool(self.groq_qwen_api_key)
         if provider == ProviderName.OLLAMA:
             # Ollama only requires the base URL — no API key needed
+            return bool(self.ollama_base_url)
+        return False
+
+    def is_model_configured(self, model_id_or_key: str) -> bool:
+        """Check whether a specific model has its required credential/endpoint configured."""
+        m_lower = model_id_or_key.lower()
+        if "qwen3.8" in m_lower or "qwen/qwen3.8" in m_lower or "groq_qwen" in m_lower:
+            return bool(self.groq_qwen_api_key)
+        if "gpt-oss" in m_lower or "groq_gpt" in m_lower or "openai/gpt" in m_lower:
+            return bool(self.groq_api_key)
+        if "gemini" in m_lower:
+            return bool(self.gemini_api_key)
+        if "ollama" in m_lower or "qwen2.5" in m_lower:
             return bool(self.ollama_base_url)
         return False
 

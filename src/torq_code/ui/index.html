@@ -961,6 +961,10 @@
     const appState = {
       activeMode: 'agent',
       activeSessionId: 'session-1',
+      selectedModelKey: null,
+      selectedProvider: null,
+      selectedModelName: null,
+      selectedModelId: null,
       sessions: [],
       projects: [],
       files: [],
@@ -2617,6 +2621,7 @@
           offline: offline,
           preferred_provider: appState.selectedProvider,
           preferred_model: appState.selectedModelId || appState.selectedModelName,
+          preferred_model_key: appState.selectedModelKey,
           attached_files: currentFiles,
         };
 
@@ -3261,36 +3266,89 @@
     }
 
     const DEFAULT_CACHED_MODELS = [
-      { id: 'gemini', name: 'Gemini 3.8 Flash', model: 'gemini-2.5-flash', description: 'Primary cloud inference provider for complex coding tasks.', configured: true },
-      { id: 'groq', name: 'Groq Free (openai/gpt-oss-120b)', model: 'openai/gpt-oss-120b', description: 'Ultra-fast secondary cloud inference provider.', configured: true },
-      { id: 'ollama', name: 'Ollama Local (qwen2.5-coder:7b)', model: 'qwen2.5-coder:7b', description: 'Local offline inference runner with zero cloud context sharing.', configured: true }
+      {
+        key: 'groq_gpt_oss_120b',
+        id: 'groq_gpt_oss_120b',
+        provider: 'groq',
+        name: 'Groq GPT-OSS 120B',
+        model: 'openai/gpt-oss-120b',
+        description: 'High-throughput Groq cloud inference & coding (GROQ_API_KEY)',
+        configured: true,
+        preview: false,
+        order: 1,
+      },
+      {
+        key: 'groq_qwen_3_8_27b',
+        id: 'groq_qwen_3_8_27b',
+        provider: 'groq',
+        name: 'Groq Qwen 3.8 27B',
+        model: 'qwen/qwen3.8-27b',
+        description: 'Groq Preview multimodal agentic coding & reasoning (GROQ_QWEN_API_KEY)',
+        configured: false,
+        preview: true,
+        order: 2,
+      },
+      {
+        key: 'gemini_3_8_flash',
+        id: 'gemini_3_8_flash',
+        provider: 'gemini',
+        name: 'Gemini 3.8 Flash',
+        model: 'gemini-3.8-flash',
+        description: 'Google Gemini frontier reasoning & coding (GEMINI_API_KEY)',
+        configured: true,
+        preview: false,
+        order: 3,
+      },
+      {
+        key: 'ollama_qwen2_5_coder_7b',
+        id: 'ollama_qwen2_5_coder_7b',
+        provider: 'ollama',
+        name: 'Ollama Qwen2.5-Coder 7B',
+        model: 'qwen2.5-coder:7b',
+        description: 'Zero-egress local offline inference (http://localhost:11434)',
+        configured: true,
+        preview: false,
+        order: 4,
+      },
     ];
 
     function renderModelOptionsList(models) {
       const list = $('models-options-list');
       if (!list) return;
       list.innerHTML = '';
-      (models || []).forEach(m => {
+
+      const sorted = (models || DEFAULT_CACHED_MODELS).slice().sort((a, b) => (a.order || 99) - (b.order || 99));
+
+      sorted.forEach(m => {
+        const isSelected = (appState.selectedModelKey === m.key) ||
+          (!appState.selectedModelKey && appState.selectedModelId === m.model);
+
         const item = document.createElement('div');
         item.className = `p-2.5 rounded-xl border cursor-pointer transition ${
-          m.configured ? 'hover:bg-white/[0.04] border-white/[0.06]' : 'opacity-40 border-dashed border-white/[0.04] cursor-not-allowed'
+          isSelected
+            ? 'bg-white/[0.08] border-accent-sky/30 shadow-sm'
+            : m.configured
+            ? 'hover:bg-white/[0.04] border-white/[0.06]'
+            : 'opacity-55 border-dashed border-white/[0.04]'
         }`;
+
         item.innerHTML = `
           <div class="flex items-center justify-between">
             <span class="font-medium text-text-primary flex items-center space-x-1.5">
-              <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-600'}"></span>
-              <span class="font-sans">${escapeHtml(m.name)}</span>
+              <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-500'}"></span>
+              <span class="font-sans text-xs">${escapeHtml(m.name)}</span>
+              ${m.preview ? '<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-accent-sky/15 text-accent-sky border border-accent-sky/30 uppercase font-semibold">Preview</span>' : ''}
             </span>
-            <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${m.configured ? 'Ready' : 'Not Set'}</span>
+            <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${escapeHtml(m.status || (m.configured ? 'Ready' : 'Not Set'))}</span>
           </div>
           <div class="text-[10px] text-text-muted mt-1 leading-snug font-sans">${escapeHtml(m.description || '')}</div>
         `;
-        if (m.configured) {
-          item.onclick = (evt) => {
-            evt.stopPropagation();
-            selectProvider(m.id, m.name, m.model);
-          };
-        }
+
+        item.onclick = (evt) => {
+          evt.stopPropagation();
+          selectModelOption(m);
+        };
+
         list.appendChild(item);
       });
     }
@@ -3301,6 +3359,26 @@
         const data = await res.json();
         if (data && data.models && data.models.length) {
           appState.models = data.models;
+
+          // Restore selection from memory or localStorage
+          let savedKey = null;
+          try {
+            savedKey = localStorage.getItem('torq_selected_model_key');
+          } catch (e) {}
+
+          const targetKey = appState.selectedModelKey || savedKey || data.preferred_model_key;
+          if (targetKey) {
+            const found = data.models.find(m => m.key === targetKey || m.model === targetKey);
+            if (found) {
+              appState.selectedModelKey = found.key;
+              appState.selectedProvider = found.provider;
+              appState.selectedModelName = found.name;
+              appState.selectedModelId = found.model;
+              const nameEl = $('active-model-name');
+              if (nameEl) nameEl.textContent = found.name;
+            }
+          }
+
           const popover = $('model-popover');
           if (popover && !popover.classList.contains('hidden')) {
             renderModelOptionsList(appState.models);
@@ -3330,8 +3408,8 @@
       popover.classList.remove('hidden');
 
       const rect = modelPopoverTrigger.getBoundingClientRect();
-      const popoverHeight = popover.offsetHeight || 260;
-      const popoverWidth = popover.offsetWidth || 320;
+      const popoverHeight = popover.offsetHeight || 290;
+      const popoverWidth = popover.offsetWidth || 340;
       const spaceAbove = rect.top;
       const spaceBelow = window.innerHeight - rect.bottom;
 
@@ -3362,28 +3440,21 @@
       prefetchModels();
     }
 
-    function selectProvider(providerId, displayName, modelId) {
-      appState.selectedProvider = providerId;
-      appState.selectedModelName = displayName;
-      if (modelId) {
-        appState.selectedModelId = modelId;
-      } else if (displayName && displayName.includes('(') && displayName.includes(')')) {
-        const m = displayName.match(/\(([^)]+)\)/);
-        appState.selectedModelId = m ? m[1].trim() : displayName;
-      } else {
-        appState.selectedModelId = displayName;
-      }
+    function selectModelOption(m) {
+      if (!m) return;
+      appState.selectedModelKey = m.key;
+      appState.selectedProvider = m.provider;
+      appState.selectedModelName = m.name;
+      appState.selectedModelId = m.model;
+
+      try {
+        localStorage.setItem('torq_selected_model_key', m.key);
+      } catch (e) {}
 
       // 1. Immediate UI update with 0ms delay
-      if (displayName) {
-        const nameEl = $('active-model-name');
-        if (nameEl) nameEl.textContent = displayName;
-      } else if (providerId === 'gemini') {
-        $('active-model-name').textContent = 'Gemini 3.8 Flash';
-      } else if (providerId === 'groq') {
-        $('active-model-name').textContent = 'Groq Free (openai/gpt-oss-120b)';
-      } else if (providerId === 'ollama') {
-        $('active-model-name').textContent = 'Ollama Local (qwen2.5-coder:7b)';
+      const nameEl = $('active-model-name');
+      if (nameEl) {
+        nameEl.textContent = m.name;
       }
       closeModelPopover();
 
@@ -3391,10 +3462,30 @@
       fetch('/api/models/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: providerId }),
+        body: JSON.stringify({
+          provider: m.provider,
+          model_id: m.model,
+          model_key: m.key,
+        }),
       }).then(() => {
         fetchStatus();
       }).catch(() => {});
+    }
+
+    function selectProvider(providerId, displayName, modelId) {
+      const match = (appState.models || DEFAULT_CACHED_MODELS).find(
+        m => m.model === modelId || m.key === modelId || m.provider === providerId
+      );
+      if (match) {
+        selectModelOption(match);
+      } else {
+        selectModelOption({
+          key: providerId,
+          provider: providerId,
+          name: displayName || providerId,
+          model: modelId || providerId,
+        });
+      }
     }
 
     // Offline Mode Confirmation & Management
@@ -3855,6 +3946,18 @@
     try {
       const savedSid = localStorage.getItem('torq_active_session_id');
       if (savedSid) appState.activeSessionId = savedSid;
+      const savedModelKey = localStorage.getItem('torq_selected_model_key');
+      if (savedModelKey) {
+        appState.selectedModelKey = savedModelKey;
+        const matched = DEFAULT_CACHED_MODELS.find(m => m.key === savedModelKey || m.model === savedModelKey);
+        if (matched) {
+          appState.selectedProvider = matched.provider;
+          appState.selectedModelName = matched.name;
+          appState.selectedModelId = matched.model;
+          const nameEl = $('active-model-name');
+          if (nameEl) nameEl.textContent = matched.name;
+        }
+      }
     } catch (e) {}
 
     window.torqAnimation = new TorqProcessingAnimation('torq-processing-canvas');

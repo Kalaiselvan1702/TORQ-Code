@@ -52,6 +52,8 @@ class InferenceRequest(BaseModel):
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int | None = None
     thinking_level: str | None = None  # provider-specific, e.g. "MEDIUM" for Gemini
+    model: str | None = None  # Specific model ID requested
+    provider: str | None = None  # Specific provider requested
 
 
 # ── Response Contracts ─────────────────────────────────────────────
@@ -134,3 +136,6 @@ class ProviderHealth(str, enum.Enum):
     UNAVAILABLE = "unavailable"  # confirmed down or quota exhausted
     UNCONFIGURED = "unconfigured"  # no credentials provided
     CIRCUIT_OPEN = "circuit_open"  # circuit breaker tripped
+
+
+from torq_code.gateway.model_registry import ModelRegistry, ModelSpec

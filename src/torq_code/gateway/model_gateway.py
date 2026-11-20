@@ -107,14 +107,37 @@ class ModelGateway:
         - Direct surfacing of non-failover errors
         """
         providers = self._get_ordered_providers()
+
+        # If request explicitly specifies a preferred provider, prioritize it
+        if request.provider:
+            try:
+                preferred_enum = ProviderName(request.provider)
+                if preferred_enum in providers:
+                    providers.remove(preferred_enum)
+                    providers.insert(0, preferred_enum)
+            except ValueError:
+                pass
+
+        primary_provider = providers[0]
+        primary_provider_name = request.provider or primary_provider.value
+        primary_model = request.model or self._providers[primary_provider].model_id
+
         last_error: Exception | None = None
 
         for provider_name in providers:
             provider = self._providers[provider_name]
             breaker = self._circuit_breakers[provider_name]
 
-            # Skip unconfigured providers
-            if not provider.is_configured():
+            # Check configuration for specific model or default provider model
+            if provider_name == ProviderName.GROQ and request.model:
+                if not provider.is_configured_for_model(request.model):
+                    logger.debug("Skipping %s for model %s: not configured", provider_name.value, request.model)
+                    last_error = ProviderUnavailableError(
+                        f"Groq API key for model '{request.model}' not configured",
+                        provider=provider_name.value,
+                    )
+                    continue
+            elif not provider.is_configured():
                 logger.debug("Skipping %s: not configured", provider_name.value)
                 continue
 
@@ -136,17 +159,18 @@ class ModelGateway:
                     provider, breaker, request
                 )
 
-                # Success — establish stickiness
-                primary_provider = providers[0]
-                primary_model = self._providers[primary_provider].model_id
-                response.requested_provider = primary_provider.value
+                # Success — establish stickiness and record requested vs actual model identity
+                response.requested_provider = primary_provider_name
                 response.requested_model = primary_model
 
-                if provider_name != primary_provider:
+                if provider_name.value != primary_provider_name or (request.model and response.model != request.model):
                     response.fallback_used = True
-                    response.fallback_reason = f"Failover from {primary_provider.value} ({last_error or 'unavailable'})"
+                    response.fallback_reason = (
+                        f"Failover from {primary_provider_name} ({primary_model}): {last_error or 'unavailable'}"
+                    )
                 else:
                     response.fallback_used = False
+                    response.fallback_reason = None
 
                 if self._sticky_provider != provider_name:
                     from_name = self._sticky_provider.value if self._sticky_provider is not None else providers[0].value

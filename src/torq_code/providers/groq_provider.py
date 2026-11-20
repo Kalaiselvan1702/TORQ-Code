@@ -38,12 +38,14 @@ class GroqProvider(BaseProvider):
     """Groq API provider adapter.
 
     Uses the official groq Python SDK. Free-tier only.
+    Supports both Groq GPT-OSS 120B and Groq Qwen 3.8 27B with
+    independent credential resolution.
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, model_id: Optional[str] = None) -> None:
         self._settings = settings
-        self._client: Any = None
-        self._model_id = settings.groq_model
+        self._clients: dict[str, Any] = {}
+        self._model_id = model_id or settings.groq_model
 
     @property
     def name(self) -> str:
@@ -53,20 +55,35 @@ class GroqProvider(BaseProvider):
     def model_id(self) -> str:
         return self._model_id
 
-    def is_configured(self) -> bool:
-        return bool(self._settings.groq_api_key)
+    def set_model(self, model_id: str) -> None:
+        """Dynamically switch active default model for this provider instance."""
+        self._model_id = model_id
 
-    def _get_client(self) -> Any:
-        """Lazy-initialize the Groq client."""
-        if self._client is None:
-            if not self.is_configured():
-                raise ProviderUnavailableError(
-                    "Groq API key not configured", provider=self.name
-                )
+    def is_configured(self) -> bool:
+        """Check whether the active model has a configured API key."""
+        return bool(self._settings.resolve_groq_credential(self._model_id))
+
+    def is_configured_for_model(self, model_id: str) -> bool:
+        """Check whether a specific model has its mapped API key configured."""
+        return bool(self._settings.resolve_groq_credential(model_id))
+
+    def _get_client_for_model(self, model_id: Optional[str] = None) -> Any:
+        """Lazy-initialize a Groq client for the specified model's credential."""
+        target_model = model_id or self._model_id
+        api_key = self._settings.resolve_groq_credential(target_model)
+
+        if not api_key:
+            cred_name = "GROQ_QWEN_API_KEY" if "qwen" in target_model.lower() else "GROQ_API_KEY"
+            raise ProviderAuthError(
+                f"Groq API key for '{target_model}' ({cred_name}) is not configured",
+                provider=self.name,
+            )
+
+        if api_key not in self._clients:
             try:
                 from groq import AsyncGroq
 
-                self._client = AsyncGroq(api_key=self._settings.groq_api_key)
+                self._clients[api_key] = AsyncGroq(api_key=api_key)
             except ImportError:
                 raise ProviderUnavailableError(
                     "groq SDK not installed. Run: pip install groq",
@@ -77,7 +94,12 @@ class GroqProvider(BaseProvider):
                     f"Failed to initialize Groq client: {type(e).__name__}",
                     provider=self.name,
                 )
-        return self._client
+
+        return self._clients[api_key]
+
+    def _get_client(self) -> Any:
+        """Backward-compatible client accessor for default active model."""
+        return self._get_client_for_model(self._model_id)
 
     def translate_tools(self, tools: list[ToolDefinition]) -> list[dict[str, Any]]:
         """Translate to OpenAI-compatible tool format used by Groq."""
@@ -93,15 +115,45 @@ class GroqProvider(BaseProvider):
             for tool in tools
         ]
 
-    def _build_messages(self, request: InferenceRequest) -> list[dict[str, Any]]:
-        """Convert normalized messages to Groq/OpenAI message format."""
+    def _build_messages(
+        self, request: InferenceRequest, model_id: Optional[str] = None
+    ) -> list[dict[str, Any]]:
+        """Convert normalized messages to Groq/OpenAI message format with multimodal support."""
         messages: list[dict[str, Any]] = []
+        target_model = (model_id or self._model_id).lower()
+        is_qwen = "qwen" in target_model
 
         for msg in request.messages:
             if msg.role == MessageRole.SYSTEM:
                 messages.append({"role": "system", "content": msg.content or ""})
             elif msg.role == MessageRole.USER:
-                messages.append({"role": "user", "content": msg.content or ""})
+                content = msg.content or ""
+                # Check for image data URLs if Qwen vision model is active
+                if is_qwen and ("data:image/" in content or "http" in content and any(ext in content.lower() for ext in (".png", ".jpg", ".jpeg", ".webp"))):
+                    parts: list[dict[str, Any]] = []
+                    lines = content.split("\n")
+                    text_lines = []
+                    image_count = 0
+
+                    for line in lines:
+                        trimmed = line.strip()
+                        if trimmed.startswith("data:image/") or (trimmed.startswith("http") and any(trimmed.lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp"))):
+                            if image_count < 3:  # Hard limit of 3 images for Groq Qwen
+                                parts.append({"type": "image_url", "image_url": {"url": trimmed}})
+                                image_count += 1
+                        else:
+                            text_lines.append(line)
+
+                    clean_text = "\n".join(text_lines).strip()
+                    if clean_text:
+                        parts.insert(0, {"type": "text", "text": clean_text})
+
+                    if parts:
+                        messages.append({"role": "user", "content": parts})
+                    else:
+                        messages.append({"role": "user", "content": content})
+                else:
+                    messages.append({"role": "user", "content": content})
             elif msg.role == MessageRole.ASSISTANT:
                 entry: dict[str, Any] = {"role": "assistant"}
                 if msg.content:
@@ -134,19 +186,29 @@ class GroqProvider(BaseProvider):
         return json.dumps(args)
 
     async def complete(self, request: InferenceRequest) -> InferenceResponse:
-        """Send inference request to Groq."""
-        client = self._get_client()
+        """Send inference request to Groq with model-specific parameter handling."""
+        target_model = request.model or self._model_id
+        client = self._get_client_for_model(target_model)
         start = time.monotonic()
 
         try:
-            messages = self._build_messages(request)
+            messages = self._build_messages(request, target_model)
             kwargs: dict[str, Any] = {
-                "model": self._model_id,
+                "model": target_model,
                 "messages": messages,
                 "temperature": request.temperature,
             }
             if request.max_tokens:
-                kwargs["max_tokens"] = request.max_tokens
+                max_allowed = 16384 if "qwen" in target_model.lower() else 8192
+                kwargs["max_tokens"] = min(request.max_tokens, max_allowed)
+
+            # Model-specific parameter handling
+            if "qwen" in target_model.lower():
+                # Groq Qwen dual-mode reasoning:
+                # 'parsed' separates chain-of-thought into message.reasoning while keeping message.content clean
+                # Note: 'raw' is not supported with tools or json_mode and causes a 400 error.
+                kwargs["reasoning_format"] = "parsed"
+
             if request.tools:
                 kwargs["tools"] = self.translate_tools(request.tools)
                 kwargs["tool_choice"] = "auto"
@@ -154,7 +216,7 @@ class GroqProvider(BaseProvider):
             response = await client.chat.completions.create(**kwargs)
             latency_ms = (time.monotonic() - start) * 1000
 
-            return self._normalize_response(response, latency_ms)
+            return self._normalize_response(response, latency_ms, target_model)
 
         except ProviderUnavailableError:
             raise
@@ -162,13 +224,16 @@ class GroqProvider(BaseProvider):
             self._classify_and_raise(e)
             raise  # unreachable, but satisfies type checker
 
-    def _normalize_response(self, response: Any, latency_ms: float) -> InferenceResponse:
+    def _normalize_response(
+        self, response: Any, latency_ms: float, target_model: str
+    ) -> InferenceResponse:
         """Convert Groq response to normalized format."""
         choice = response.choices[0] if response.choices else None
 
         tool_calls: list[ToolCallRequest] = []
         text: str | None = None
         finish_reason: str | None = None
+        safe_diagnostics: dict[str, str] = {}
 
         if choice:
             finish_reason = choice.finish_reason
@@ -176,6 +241,12 @@ class GroqProvider(BaseProvider):
 
             if msg.content:
                 text = msg.content
+
+            # Internal chain-of-thought reasoning from Groq reasoning models
+            # Stored safely in diagnostics; never leaks raw internal thoughts into text
+            if hasattr(msg, "reasoning") and msg.reasoning:
+                safe_diagnostics["reasoning_length"] = str(len(msg.reasoning))
+                safe_diagnostics["reasoning_present"] = "true"
 
             if msg.tool_calls:
                 import json
@@ -232,13 +303,14 @@ class GroqProvider(BaseProvider):
 
         return InferenceResponse(
             provider=self.name,
-            model=self._model_id,
+            model=target_model,
             kind=kind,
             tool_calls=tool_calls,
             text=text,
             finish_reason=finish_reason,
             usage=usage,
             latency_ms=latency_ms,
+            safe_diagnostics=safe_diagnostics,
         )
 
     def _classify_and_raise(self, error: Exception) -> None:
@@ -275,19 +347,24 @@ class GroqProvider(BaseProvider):
         )
 
     async def health_check(self) -> ProviderHealth:
-        """Lightweight health check for Groq."""
+        """Lightweight non-inference health check for Groq.
+
+        Zero token generation: verifies credential presence and queries model metadata
+        via client.models.retrieve() without consuming inference tokens or budget.
+        """
         if not self.is_configured():
             return ProviderHealth.UNCONFIGURED
         try:
-            client = self._get_client()
-            response = await client.chat.completions.create(
-                model=self._model_id,
-                messages=[{"role": "user", "content": "ping"}],
-                max_tokens=5,
-            )
-            if response.choices:
+            client = self._get_client_for_model(self._model_id)
+            model_info = await client.models.retrieve(self._model_id)
+            if model_info and getattr(model_info, "id", None):
                 return ProviderHealth.HEALTHY
             return ProviderHealth.DEGRADED
         except Exception as e:
-            logger.debug("Groq health check failed: %s", e)
-            return ProviderHealth.UNAVAILABLE
+            err_str = str(e).lower()
+            if "401" in err_str or "auth" in err_str or "key" in err_str:
+                return ProviderHealth.UNAVAILABLE
+            if "404" in err_str or "not found" in err_str:
+                return ProviderHealth.UNAVAILABLE
+            logger.debug("Groq health check non-destructive probe: %s", e)
+            return ProviderHealth.DEGRADED

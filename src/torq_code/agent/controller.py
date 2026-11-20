@@ -194,6 +194,8 @@ class AgentController:
         resumed_checkpoint: Optional[RunCheckpoint] = None,
         attached_files: Optional[list[Any]] = None,
         constraints: Optional[TaskConstraints] = None,
+        requested_provider: Optional[str] = None,
+        requested_model: Optional[str] = None,
     ) -> RunState:
         """Run the model-directed task execution loop with live events, checklist sync, and resumability."""
         broadcaster = RunEventBroadcaster.get_instance()
@@ -250,6 +252,14 @@ class AgentController:
 
         else:
             task_id = f"task-{uuid.uuid4().hex[:8]}"
+            initial_req_prov = (
+                requested_provider
+                or (self.settings.model_provider_order[0].value if isinstance(self.settings.model_provider_order, list) and self.settings.model_provider_order else None)
+            )
+            initial_req_model = (
+                requested_model
+                or (self.settings.groq_model if initial_req_prov == "groq" else self.settings.gemini_model if initial_req_prov == "gemini" else self.settings.ollama_model)
+            )
             state = RunState(
                 run_id=run_id or f"run-{uuid.uuid4().hex[:8]}",
                 task_id=task_id,
@@ -259,6 +269,8 @@ class AgentController:
                 max_iterations=max_iterations or self.settings.max_agent_iterations,
                 max_repair_attempts=self.settings.max_repair_attempts,
                 working_memory=initial_working_memory,
+                requested_provider=initial_req_prov,
+                requested_model=initial_req_model,
             )
             active_constraints = constraints or extract_task_constraints(task, workspace_root, attached_files)
             if state.working_memory:
@@ -435,6 +447,8 @@ class AgentController:
                 tools=tools_for_mode,
                 temperature=0.2,
                 thinking_level=self.settings.gemini_thinking_level.value,
+                model=getattr(state, "requested_model", None),
+                provider=getattr(state, "requested_provider", None),
             )
 
             state.record_event(EventType.MODEL_REQUEST, {"iteration": state.iteration})

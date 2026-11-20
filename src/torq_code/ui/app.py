@@ -25,6 +25,7 @@ from torq_code.config import ProviderName, Settings
 from torq_code.execution.docker_manager import DockerHealthManager
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
+from torq_code.gateway.model_registry import ModelRegistry, ModelSpec
 from torq_code.providers.ollama_runtime import OllamaRuntimeManager
 from torq_code.tools.registry import create_default_registry
 from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
@@ -53,6 +54,7 @@ class TaskRequest(BaseModel):
     offline: bool = False
     preferred_provider: Optional[str] = None
     preferred_model: Optional[str] = None
+    preferred_model_key: Optional[str] = None
     max_iterations: int = 15
     attached_files: list[AttachedFile] = Field(default_factory=list)
 
@@ -85,9 +87,11 @@ class BranchSwitchRequest(BaseModel):
 
 
 class ModelSelectRequest(BaseModel):
-    """Request to change active primary model provider."""
+    """Request to change active primary model provider and specific model."""
 
     provider: str
+    model_id: Optional[str] = None
+    model_key: Optional[str] = None
 
 
 class FileCreateRequest(BaseModel):
@@ -743,58 +747,41 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         installed = await ollama_mgr.get_installed_models() if ollama_reachable else []
         installed_names = [str(m) for m in installed]
 
-        # Determine target model availability & exact casing
-        has_target = ollama_mgr.is_model_installed_in_list(live_settings.ollama_model, installed)
-        ollama_display_name = f"Ollama Local ({live_settings.ollama_model})"
-        ollama_active_model = live_settings.ollama_model
-        for m in installed_names:
-            if m.lower() == live_settings.ollama_model.lower() or m.lower().startswith(live_settings.ollama_model.split(":")[0].lower()):
-                ollama_display_name = f"Ollama Local ({m})"
-                ollama_active_model = m
-                break
-
+        specs = ModelRegistry.get_all_models(live_settings)
         models = [
-            {
-                "id": "gemini",
-                "name": "Gemini 3.8 Flash",
-                "model": live_settings.gemini_model,
-                "configured": live_settings.is_provider_configured(ProviderName.GEMINI),
-                "cloud": True,
-                "description": "Primary fast cloud reasoning (requires GEMINI_API_KEY)",
-            },
-            {
-                "id": "groq",
-                "name": "Groq Free (openai/gpt-oss-120b)",
-                "model": live_settings.groq_model,
-                "configured": live_settings.is_provider_configured(ProviderName.GROQ),
-                "cloud": True,
-                "description": "High-throughput cloud inference (requires GROQ_API_KEY)",
-            },
-            {
-                "id": "ollama",
-                "name": ollama_display_name,
-                "model": ollama_active_model,
-                "configured": live_settings.is_provider_configured(ProviderName.OLLAMA),
-                "reachable": ollama_reachable,
-                "operational": ollama_reachable and has_target,
-                "cloud": False,
-                "description": "Zero-egress local inference (running at http://localhost:11434)",
-            },
+            spec.to_safe_dict(
+                live_settings,
+                ollama_reachable=ollama_reachable,
+                installed_ollama_models=installed_names,
+            )
+            for spec in specs
         ]
+
         return {
             "models": models,
-            "preferred_provider": state_store["preferred_provider"],
+            "preferred_provider": state_store.get("preferred_provider"),
+            "preferred_model": state_store.get("preferred_model"),
+            "preferred_model_key": state_store.get("preferred_model_key"),
             "cloud_inference_allowed": live_settings.allow_cloud_inference,
             "installed_ollama_models": installed_names,
         }
 
     @app.post("/api/models/select")
     async def select_model(req: ModelSelectRequest) -> dict[str, Any]:
-        """Select preferred primary provider for subsequent requests."""
+        """Select preferred primary provider and model for subsequent requests."""
         if req.provider not in ("gemini", "groq", "ollama"):
             raise HTTPException(status_code=400, detail=f"Invalid provider: {req.provider}")
         state_store["preferred_provider"] = req.provider
-        return {"status": "selected", "preferred_provider": req.provider}
+        if req.model_id:
+            state_store["preferred_model"] = req.model_id
+        if req.model_key:
+            state_store["preferred_model_key"] = req.model_key
+        return {
+            "status": "selected",
+            "preferred_provider": req.provider,
+            "preferred_model": state_store.get("preferred_model"),
+            "preferred_model_key": state_store.get("preferred_model_key"),
+        }
 
     @app.get("/api/file")
     async def get_file_content(
@@ -1054,28 +1041,70 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     return inner
             return val
 
-        # Configure model and provider preferences
-        clean_model = _clean_model_id(req.preferred_model)
-        if clean_model:
-            model_lower = clean_model.lower()
-            if req.preferred_provider == "ollama" or "ollama" in model_lower or ":" in clean_model:
-                task_settings.ollama_model = clean_model
-            elif req.preferred_provider == "groq" or "groq" in model_lower or "llama-3.3" in model_lower or "openai/gpt-oss" in model_lower or "120b" in model_lower:
-                task_settings.groq_model = clean_model
-            elif req.preferred_provider == "gemini" or "gemini" in model_lower:
-                task_settings.gemini_model = clean_model
-        elif req.preferred_provider:
-            if req.preferred_provider == "groq":
-                task_settings.groq_model = "openai/gpt-oss-120b"
-            elif req.preferred_provider == "gemini":
-                task_settings.gemini_model = "gemini-2.5-flash"
-            elif req.preferred_provider == "ollama":
-                task_settings.ollama_model = "qwen2.5-coder:7b"
+        # Configure model and provider preferences via Centralized Model Registry
+        candidate_model = req.preferred_model or state_store.get("preferred_model")
+        candidate_key = getattr(req, "preferred_model_key", None) or state_store.get("preferred_model_key")
+        candidate_prov = req.preferred_provider or state_store.get("preferred_provider")
+
+        spec = ModelRegistry.resolve_model(candidate_key or candidate_model)
+        if spec:
+            resolved_provider = spec.provider
+            resolved_model = spec.model_id
+            if resolved_provider == "groq":
+                task_settings.groq_model = resolved_model
+            elif resolved_provider == "gemini":
+                task_settings.gemini_model = resolved_model
+            elif resolved_provider == "ollama":
+                task_settings.ollama_model = resolved_model
+        else:
+            clean_model = _clean_model_id(candidate_model)
+            if clean_model:
+                model_lower = clean_model.lower()
+                if "qwen3.8" in model_lower or "qwen/qwen3.8" in model_lower:
+                    task_settings.groq_model = "qwen/qwen3.8-27b"
+                    resolved_provider = "groq"
+                    resolved_model = "qwen/qwen3.8-27b"
+                elif "gpt-oss" in model_lower or "120b" in model_lower:
+                    task_settings.groq_model = "openai/gpt-oss-120b"
+                    resolved_provider = "groq"
+                    resolved_model = "openai/gpt-oss-120b"
+                elif "gemini" in model_lower:
+                    task_settings.gemini_model = clean_model
+                    resolved_provider = "gemini"
+                    resolved_model = clean_model
+                elif "ollama" in model_lower or ":" in clean_model:
+                    task_settings.ollama_model = clean_model
+                    resolved_provider = "ollama"
+                    resolved_model = clean_model
+                else:
+                    resolved_provider = candidate_prov or "gemini"
+                    resolved_model = clean_model
+            elif candidate_prov:
+                resolved_provider = candidate_prov
+                if candidate_prov == "groq":
+                    resolved_model = task_settings.groq_model
+                elif candidate_prov == "gemini":
+                    resolved_model = task_settings.gemini_model
+                else:
+                    resolved_model = task_settings.ollama_model
+            else:
+                resolved_provider = (
+                    task_settings.model_provider_order[0].value
+                    if isinstance(task_settings.model_provider_order, list) and task_settings.model_provider_order
+                    else "gemini"
+                )
+                resolved_model = (
+                    task_settings.groq_model
+                    if resolved_provider == "groq"
+                    else (task_settings.gemini_model if resolved_provider == "gemini" else task_settings.ollama_model)
+                )
 
         if req.offline or state_store.get("offline_only"):
             task_settings.model_provider_order = [ProviderName.OLLAMA]
-        elif req.preferred_provider:
-            pref = ProviderName(req.preferred_provider)
+            resolved_provider = "ollama"
+            resolved_model = task_settings.ollama_model
+        elif resolved_provider:
+            pref = ProviderName(resolved_provider)
             order = [pref] + [p for p in [ProviderName.GEMINI, ProviderName.GROQ, ProviderName.OLLAMA] if p != pref]
             task_settings.model_provider_order = order
         elif state_store.get("preferred_provider"):
@@ -1191,6 +1220,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 run_id=run_id,
                 resumed_checkpoint=resumed_cp,
                 attached_files=req.attached_files,
+                requested_provider=resolved_provider,
+                requested_model=resolved_model,
             )
         except asyncio.CancelledError:
             logger.info("Task execution for run %s was interrupted/cancelled.", run_id)
@@ -1240,10 +1271,10 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "session_id": req.session_id,
             "mode": state.mode.value,
             "phase": state.phase.value,
-            "requested_provider": getattr(state, "requested_provider", state.active_provider),
-            "requested_model": getattr(state, "requested_model", state.active_model),
-            "active_provider": state.active_provider,
-            "active_model": state.active_model,
+            "requested_provider": getattr(state, "requested_provider", resolved_provider),
+            "requested_model": getattr(state, "requested_model", resolved_model),
+            "active_provider": state.active_provider or resolved_provider,
+            "active_model": state.active_model or resolved_model,
             "fallback_used": getattr(state, "fallback_used", False),
             "fallback_reason": getattr(state, "fallback_reason", ""),
             "final_report": state.final_report,
