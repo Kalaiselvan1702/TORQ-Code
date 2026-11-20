@@ -262,3 +262,89 @@ def test_ui_responsive_chat_layout(test_client: TestClient) -> None:
     assert "max-w-[1180px]" in html
     assert "table-wrapper" in html
     assert "updateMainContentOffset" in html
+
+
+def test_ui_user_message_whitespace_pre_wrap_dom(test_client: TestClient) -> None:
+    """Verify index.html preserves whitespace and multiline formatting with white-space: pre-wrap."""
+    res = test_client.get("/")
+    assert res.status_code == 200
+    html = res.text
+
+    # Ensure appendUserMessage includes pre-wrap and overflow-wrap
+    assert "whitespace-pre-wrap" in html
+    assert "white-space: pre-wrap;" in html
+    assert "overflow-wrap: anywhere;" in html
+    assert "user-message-body" in html
+
+
+def test_ui_multiline_task_persistence_and_agent_dispatch(test_client: TestClient, tmp_path: Path) -> None:
+    """Verify Tests A-G: multiple paragraphs, PowerShell errors, indentation, blank lines, and persistence."""
+    # Test A: Multiple paragraphs
+    test_a_input = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph."
+    # Test B: PowerShell error
+    test_b_input = (
+        "The file exists, but execution fails.\n\n"
+        "PS E:\\Aiver\\TORQ\\test_workspace> test test_calculator.py\n\n"
+        "test : The term 'test' is not recognized as the name of a cmdlet.\n"
+        "Check the spelling of the name, or if a path was included,\n"
+        "verify that the path is correct and try again."
+    )
+    # Test C: Indentation
+    test_c_input = (
+        "Please inspect this code:\n\n"
+        "    def add(a, b):\n"
+        "        return a + b\n\n"
+        "Explain the implementation."
+    )
+    # Test D: Multiple consecutive blank lines
+    test_d_input = "Line 1\n\n\n\nLine 2"
+    # Test E: Long unbroken terminal string
+    test_e_input = "Error: " + ("0xDEADBEEF" * 40)
+
+    test_cases = [test_a_input, test_b_input, test_c_input, test_d_input, test_e_input]
+
+    for idx, test_msg in enumerate(test_cases):
+        session_id = f"test-multiline-sess-{idx}"
+        mock_state = RunState(
+            task=test_msg,
+            workspace_root=str(tmp_path),
+            phase=RunPhase.COMPLETED,
+            final_report=f"Handled prompt {idx}",
+        )
+
+        with patch("torq_code.ui.app.AgentController.execute_task", new_callable=AsyncMock) as mock_exec:
+            mock_exec.return_value = mock_state
+
+            # Submit task
+            res = test_client.post(
+                "/api/task",
+                json={
+                    "session_id": session_id,
+                    "task": test_msg,
+                    "mode": "agent",
+                    "offline": True,
+                },
+            )
+            assert res.status_code == 200
+
+            # Test G: Agent context received exact multiline instruction without flattening
+            mock_exec.assert_called_once()
+            called_task = mock_exec.call_args.kwargs["task"]
+            assert test_msg in called_task
+            assert called_task == test_msg  # When no attachments, exact match
+
+            # Test F: Persistence retrieval from session history
+            res_sess = test_client.get(f"/api/sessions/{session_id}")
+            assert res_sess.status_code == 200
+            sess_data = res_sess.json()
+            assert len(sess_data["history"]) >= 1
+
+            retrieved_user_msg = sess_data["history"][-1]["user"]
+            # Verify exact character-for-character equality (lines, blank lines, indentation)
+            assert retrieved_user_msg == test_msg
+            assert "\n" in retrieved_user_msg or "0xDEADBEEF" in retrieved_user_msg
+            if "\n\n" in test_msg:
+                assert "\n\n" in retrieved_user_msg
+            if "    " in test_msg:
+                assert "    " in retrieved_user_msg
+

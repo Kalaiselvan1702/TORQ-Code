@@ -1256,7 +1256,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             },
         }
 
-        session["history"].append({"user": req.task, "agent": response_payload})
+        session["history"].append({
+            "user": req.task,
+            "files": [af.model_dump() for af in req.attached_files] if req.attached_files else [],
+            "agent": response_payload,
+        })
 
         return response_payload
 
