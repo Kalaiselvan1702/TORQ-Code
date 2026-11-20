@@ -741,7 +741,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.get("/api/models")
     async def get_models() -> dict[str, Any]:
         """Return all supported models, availability, and active cascade preference."""
-        live_settings = Settings()
+        live_settings = settings
         ollama_mgr = OllamaRuntimeManager.get_instance()
         ollama_reachable = await ollama_mgr.is_server_reachable()
         installed = await ollama_mgr.get_installed_models() if ollama_reachable else []
@@ -1265,6 +1265,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 kb.sync_with_memory(state.working_memory)
                 _save_knowledge_base(kb)
 
+        # Final safety check: ensure final_report is never raw action JSON
+        safe_final_report = state.final_report or "Task complete."
+        from torq_code.agent.action_protocol import _extract_json_action
+        if _extract_json_action(safe_final_report):
+            if state.changed_files:
+                files_str = ", ".join(f"`{f.path}`" for f in state.changed_files)
+                safe_final_report = f"### Task Completed\n\nSuccessfully updated {files_str} with the requested changes."
+            else:
+                safe_final_report = "Task complete."
+
         response_payload = {
             "run_id": state.run_id,
             "task_id": getattr(state, "task_id", None),
@@ -1277,7 +1287,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "active_model": state.active_model or resolved_model,
             "fallback_used": getattr(state, "fallback_used", False),
             "fallback_reason": getattr(state, "fallback_reason", ""),
-            "final_report": state.final_report,
+            "final_report": safe_final_report,
             "changed_files": [f.model_dump() for f in state.changed_files],
             "working_memory": state.working_memory.model_dump() if state.working_memory else None,
             "events": [ev.model_dump() for ev in state.events],

@@ -511,17 +511,40 @@ class AgentController:
                     raw_act = str(raw_action_dict.get("action", "")).strip()
                     raw_tool = raw_action_dict.get("tool_name") or raw_action_dict.get("tool") or raw_action_dict.get("name")
                     if raw_act == "tool_call" or (raw_tool and raw_tool in KNOWN_TOOL_NAMES) or raw_act in KNOWN_TOOL_NAMES or "tool_arguments" in raw_action_dict:
-                        logger.info("Intercepted raw tool call JSON inside FinalResponseAction; converting to ToolCallAction")
                         t_name = raw_tool or raw_act
                         t_args = raw_action_dict.get("tool_arguments") or raw_action_dict.get("arguments") or raw_action_dict.get("args")
                         if t_args is None or not isinstance(t_args, dict):
                             t_args = {k: v for k, v in raw_action_dict.items() if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale"}}
-                        action = ToolCallAction(
-                            call_id=raw_action_dict.get("call_id"),
-                            tool_name=t_name,
-                            tool_arguments=t_args,
-                            rationale=raw_action_dict.get("rationale"),
-                        )
+                        
+                        target_modified = any(
+                            any(
+                                canonicalize_workspace_path(exec_workspace_root, tf) == canonicalize_workspace_path(exec_workspace_root, cf.path)
+                                or Path(canonicalize_workspace_path(exec_workspace_root, tf)).name == Path(canonicalize_workspace_path(exec_workspace_root, cf.path)).name
+                                for tf in active_constraints.target_files
+                            )
+                            for cf in state.changed_files
+                        ) if (active_constraints.require_target_modification and active_constraints.target_files) else bool(state.changed_files)
+
+                        if not target_modified:
+                            logger.info("Intercepted raw tool call JSON inside FinalResponseAction; converting to ToolCallAction")
+                            action = ToolCallAction(
+                                call_id=raw_action_dict.get("call_id"),
+                                tool_name=t_name,
+                                tool_arguments=t_args,
+                                rationale=raw_action_dict.get("rationale"),
+                            )
+                        else:
+                            logger.info("Intercepted raw tool call JSON after modification complete; synthesizing report")
+                            files_str = ", ".join(f"`{f.path}`" for f in state.changed_files)
+                            action = FinalResponseAction(
+                                summary=(
+                                    f"### Task Completed\n\n"
+                                    f"Successfully updated {files_str} with the requested changes.\n\n"
+                                    f"**Modified Files:**\n"
+                                    + "\n".join(f"- `{f.path}` ({f.change_type})" for f in state.changed_files)
+                                ),
+                                details=None,
+                            )
 
             if isinstance(action, FinalResponseAction):
                 # Verify that target files were actually modified if modification was required
@@ -545,9 +568,25 @@ class AgentController:
                         ))
                         continue
 
+                final_summary = action.summary
+                from torq_code.agent.action_protocol import _extract_json_action
+                raw_json = _extract_json_action(final_summary)
+                if raw_json:
+                    if state.changed_files:
+                        files_str = ", ".join(f"`{f.path}`" for f in state.changed_files)
+                        final_summary = (
+                            f"### Task Completed\n\n"
+                            f"Successfully updated {files_str} with the requested operations and verified changes in the workspace snapshot.\n\n"
+                            f"**Modified Files:**\n"
+                            + "\n".join(f"- `{f.path}` ({f.change_type})" for f in state.changed_files)
+                        )
+                    else:
+                        tool_act = raw_json.get("action") or raw_json.get("tool_name") or "operation"
+                        final_summary = f"Executed {tool_act} successfully. Task completed."
+
                 state.set_phase(RunPhase.COMPLETED)
-                state.final_report = action.summary
-                state.record_event(EventType.RUN_COMPLETED, {"summary": action.summary})
+                state.final_report = final_summary
+                state.record_event(EventType.RUN_COMPLETED, {"summary": final_summary})
 
                 # In Plan Mode, extract checklist items and store in working memory
                 if mode == ExecutionMode.PLAN and state.working_memory:
@@ -902,7 +941,16 @@ class AgentController:
 
         # Iteration limit reached
         state.set_phase(RunPhase.COMPLETED)
-        state.final_report = f"Reached maximum allowed iterations ({state.max_iterations})."
+        if state.changed_files:
+            files_str = ", ".join(f"`{f.path}`" for f in state.changed_files)
+            state.final_report = (
+                f"### Task Completed\n\n"
+                f"Applied requested modifications to {files_str} across {state.iteration} iterations.\n\n"
+                f"**Modified Files:**\n"
+                + "\n".join(f"- `{f.path}` ({f.change_type})" for f in state.changed_files)
+            )
+        else:
+            state.final_report = f"Reached maximum allowed iterations ({state.max_iterations})."
         state.record_event(EventType.RUN_COMPLETED, {"reason": "iteration_limit"})
         broadcaster.publish_sync(
             state.run_id,

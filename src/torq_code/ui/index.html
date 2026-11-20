@@ -439,32 +439,35 @@
         <!-- Rendered Message Turns -->
         <div id="messages-list" class="max-w-[1180px] mx-auto w-full space-y-6"></div>
 
-        <!-- In-Progress Processing Indicator (Cardless, Direct On Main Workspace Background) -->
-        <div id="in-progress-card" class="hidden max-w-[1180px] mx-auto w-full py-4 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
+        <!-- In-Progress Processing Indicator (Dark Canvas Card, Image 1 Visual Direction) -->
+        <div id="in-progress-card" class="hidden max-w-[560px] mx-auto w-full py-8 px-10 rounded-2xl bg-[#090b10]/95 border border-white/[0.08] shadow-2xl shadow-black/80 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
           
-          <!-- Canvas Container (192x192 working area, brandmark ~84px, organic circular particle cloud, zero boundary clipping) -->
-          <div class="relative w-48 h-48 flex items-center justify-center -my-2">
-            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block"></canvas>
+          <!-- Canvas Container -->
+          <div class="relative w-48 h-28 flex items-center justify-center -my-2">
+            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block -my-10 pointer-events-none"></canvas>
             <!-- Static vector fallback for prefers-reduced-motion -->
-            <div id="torq-processing-static" class="hidden w-48 h-48 items-center justify-center">
-              <svg width="84" height="84" viewBox="0 0 48 48" fill="none">
-                <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
-                <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx="32" cy="18" r="2.5" fill="#38BDF8"/>
+            <div id="torq-processing-static" class="hidden w-12 h-12 items-center justify-center mb-1">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2L20 6.5V17.5L12 22L4 17.5V6.5L12 2Z" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
               </svg>
             </div>
           </div>
 
-          <!-- Brand Header Row -->
-          <div class="flex items-center space-x-2">
-            <span class="font-sans font-semibold text-xs tracking-wider text-white uppercase">TORQ CODE</span>
+          <!-- Brand Header Row (Image 1) -->
+          <div class="flex items-center justify-center space-x-2 mt-2">
+            <span class="font-sans font-semibold text-sm tracking-wider text-white uppercase">TORQ CODE</span>
             <span class="w-1.5 h-1.5 rounded-full bg-accent-sky animate-pulse"></span>
             <span id="progress-mode-label" class="text-[11px] font-mono text-accent-steel uppercase tracking-wider">Agent</span>
           </div>
 
-          <!-- Refined Single Dynamic Operational Status Line -->
-          <div id="progress-status-text" class="text-xs text-text-secondary mt-1.5 font-sans leading-relaxed tracking-normal max-w-lg transition-opacity duration-200" aria-live="polite">
+          <!-- Refined Single Dynamic Operational Status Line (Image 1) -->
+          <div id="progress-status-text" class="text-xs text-text-secondary mt-1.5 font-sans leading-relaxed tracking-normal max-w-md transition-opacity duration-200" aria-live="polite">
             Inspecting workspace and preparing execution...
+          </div>
+
+          <!-- Understated Status Typography (Image 1) -->
+          <div class="text-[10px] text-text-muted/50 tracking-[0.25em] font-mono uppercase mt-3 select-none">
+            LIVE EXECUTION STATUS
           </div>
 
         </div>
@@ -1797,43 +1800,18 @@
             const tx = p1[0] + (p2[0] - p1[0]) * u;
             const ty = p1[1] + (p2[1] - p1[1]) * u;
             const color = ty < cy ? '#38BDF8' : '#9BB8D5';
-            addP(tx, ty, 'hex', color, 2.8);
+            addP(tx, ty, 'hex', color, 2.6);
           }
         }
 
-        // T horizontal bar: (cx - 8*s, cy - 6*s) to (cx + 8*s, cy - 6*s) (9 particles)
-        for (let k = 0; k < 9; k++) {
-          const u = k / 8.0;
-          const tx = (cx - 8 * s) + (16 * s) * u;
-          const ty = cy - 6 * s;
-          addP(tx, ty, 't_bar', '#F4F4F5', 2.8);
-        }
-
-        // T vertical stem: (cx, cy - 6*s) to (cx, cy + 10*s) (8 particles)
-        for (let k = 0; k < 8; k++) {
-          const u = k / 7.0;
-          const tx = cx;
-          const ty = (cy - 6 * s) + (16 * s) * u;
-          addP(tx, ty, 't_stem', '#F4F4F5', 2.8);
-        }
-
-        // Accent dot at (cx + 8*s, cy - 6*s) (5 particles around it)
-        const dotAngles = [0, Math.PI / 2, Math.PI, 1.5 * Math.PI];
-        for (let a of dotAngles) {
-          const tx = (cx + 8 * s) + Math.cos(a) * 2.6;
-          const ty = (cy - 6 * s) + Math.sin(a) * 2.6;
-          addP(tx, ty, 'accent', '#38BDF8', 3.0);
-        }
-        addP(cx + 8 * s, cy - 6 * s, 'accent', '#38BDF8', 3.2);
-
-        // Free-form organic ambient halo (18 particles, soft circular non-uniform distribution)
-        for (let k = 0; k < 18; k++) {
-          const phi = (2 * Math.PI * k) / 18.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
+        // Free-form organic ambient halo (14 particles, soft circular non-uniform distribution)
+        for (let k = 0; k < 14; k++) {
+          const phi = (2 * Math.PI * k) / 14.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
           const rad = 38 + ((k * 17) % 24);
           const tx = cx + Math.cos(phi) * rad;
           const ty = cy + Math.sin(phi) * rad;
           const color = k % 2 === 0 ? '#38BDF8' : '#9BB8D5';
-          addP(tx, ty, 'ambient', color, 2.2);
+          addP(tx, ty, 'ambient', color, 2.0);
         }
       }
 
@@ -1893,7 +1871,7 @@
         ctx.lineTo(cx - 14 * s, cy - 10 * s);
         ctx.closePath();
         ctx.strokeStyle = hexGrad;
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = 2.4;
         ctx.lineJoin = 'round';
         if (glowIntensity > 0) {
           ctx.shadowColor = `rgba(56, 189, 248, ${0.45 * glowIntensity})`;
@@ -1902,25 +1880,13 @@
         ctx.stroke();
         ctx.shadowBlur = 0;
 
-        // T mark (horizontal bar and vertical stem)
+        // Subtle glowing micro-accent at apex vertex
         ctx.beginPath();
-        ctx.moveTo(cx - 8 * s, cy - 6 * s);
-        ctx.lineTo(cx + 8 * s, cy - 6 * s);
-        ctx.moveTo(cx, cy - 6 * s);
-        ctx.lineTo(cx, cy + 10 * s);
-        ctx.strokeStyle = '#F4F4F5';
-        ctx.lineWidth = 3.2;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-
-        // Accent Node (circle at cx + 8*s, cy - 6*s)
-        ctx.beginPath();
-        ctx.arc(cx + 8 * s, cy - 6 * s, 2.5 * s, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 18 * s, 1.4 * s, 0, Math.PI * 2);
         ctx.fillStyle = '#38BDF8';
         if (glowIntensity > 0) {
-          ctx.shadowColor = `rgba(56, 189, 248, ${0.7 * glowIntensity})`;
-          ctx.shadowBlur = 12 * glowIntensity;
+          ctx.shadowColor = `rgba(56, 189, 248, ${0.6 * glowIntensity})`;
+          ctx.shadowBlur = 8 * glowIntensity;
         }
         ctx.fill();
 
@@ -2007,12 +1973,12 @@
         else if (t < 2050) {
           const p = (t - 1200.0) / 850.0;
           const e = p * (2 - p); // quadratic ease-out
-          const pAlpha = Math.max(0.0, 1.0 - Math.pow(p, 1.25));
+          const pAlpha = Math.max(0.0, 1.0 - Math.pow(p, 1.35));
 
-          // Vector stroke fades out immediately in the first 100ms
-          if (p < 0.12) {
-            vectorOpacity = 1.0 - (p / 0.12);
-            this.drawVectorBrandmark(vectorOpacity, 0.1);
+          // Vector stroke fades out smoothly over the first 350ms
+          if (p < 0.4) {
+            vectorOpacity = 1.0 - (p / 0.4);
+            this.drawVectorBrandmark(vectorOpacity, 0.15 * vectorOpacity);
           }
 
           // Disperse outward along curved orbital radial trajectories
@@ -2021,7 +1987,7 @@
             const x = pt.tx + pt.dissolve_dx * e * pt.weight - Math.sin(pt.theta0) * curv;
             const y = pt.ty + pt.dissolve_dy * e * pt.weight + Math.cos(pt.theta0) * curv;
             const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+            drawDot(x, y, pt.size, pt.color, a, pt.type === 'hex');
           }
         }
         // Stage 4: Reconstruction / Pre-Assembly (2050 - 2800ms)
@@ -2035,7 +2001,7 @@
             const x = pt.endX * (1 - k) + pt.sx * k;
             const y = pt.endY * (1 - k) + pt.sy * k;
             const a = pt.type === 'ambient' ? pAlpha * 0.5 : pAlpha;
-            drawDot(x, y, pt.size, pt.color, a, pt.type === 'accent');
+            drawDot(x, y, pt.size, pt.color, a, pt.type === 'hex');
           }
         }
       }
@@ -2374,6 +2340,30 @@
         `;
       }
 
+      // Sanitize final report so raw tool JSON is never rendered to the user
+      let reportText = response.final_report || 'Task complete.';
+      const trimmedRep = reportText.trim();
+      if (trimmedRep.startsWith('{') && (trimmedRep.includes('"action"') || trimmedRep.includes('"tool_name"') || trimmedRep.includes('"tool_arguments"'))) {
+        try {
+          const parsed = JSON.parse(trimmedRep);
+          const tName = parsed.tool_name || parsed.tool || parsed.action || 'operation';
+          const p = parsed.tool_arguments?.path || parsed.arguments?.path || '';
+          if (response.changed_files && response.changed_files.length > 0) {
+            reportText = `### Task Completed\n\nSuccessfully updated ${response.changed_files.map(f => '`' + escapeHtml(f.path) + '`').join(', ')} with the requested operations.`;
+          } else if (p) {
+            reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\` on \`${escapeHtml(p)}\`.`;
+          } else {
+            reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\`.`;
+          }
+        } catch(e) {
+          if (response.changed_files && response.changed_files.length > 0) {
+            reportText = `### Task Completed\n\nSuccessfully updated ${response.changed_files.map(f => '`' + escapeHtml(f.path) + '`').join(', ')}.`;
+          } else {
+            reportText = 'Task complete.';
+          }
+        }
+      }
+
       const div = document.createElement('div');
       div.className = 'agent-turn flex flex-col space-y-2';
       div.innerHTML = `
@@ -2402,7 +2392,7 @@
           ${toolsHtml}
           ${changesHtml}
           <div class="prose-torq mt-2">
-            ${renderMarkdown(response.final_report || 'Task complete.')}
+            ${renderMarkdown(reportText)}
           </div>
           ${approvalBarHtml}
           ${planActionHtml}
