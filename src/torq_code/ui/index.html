@@ -728,7 +728,6 @@
   <div id="model-popover" class="hidden fixed bg-surface-card border border-white/[0.08] rounded-2xl shadow-2xl p-3 z-50 w-80 text-xs space-y-2.5">
     <div class="flex items-center justify-between border-b border-white/[0.04] pb-1.5">
       <span class="text-[11px] font-medium text-text-muted">Inference Provider Cascade</span>
-      <span class="text-[10px] text-accent-steel font-mono">Zero Extra Cost</span>
     </div>
     <div id="models-options-list" class="space-y-1.5"></div>
   </div>
@@ -3457,7 +3456,6 @@
             <span class="font-medium text-text-primary flex items-center space-x-1.5">
               <span class="w-1.5 h-1.5 rounded-full ${m.configured ? 'bg-accent-emerald' : 'bg-slate-500'}"></span>
               <span class="font-sans text-xs">${escapeHtml(m.name)}</span>
-              ${m.preview ? '<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-accent-sky/15 text-accent-sky border border-accent-sky/30 uppercase font-semibold">Preview</span>' : ''}
             </span>
             <span class="text-[10px] font-mono ${m.configured ? 'text-accent-steel' : 'text-text-muted'}">${escapeHtml(m.status || (m.configured ? 'Ready' : 'Not Set'))}</span>
           </div>

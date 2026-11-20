@@ -61,8 +61,6 @@ class ModelSpec(BaseModel):
                 return "Ready"
             return "Model Not Pulled"
 
-        if self.is_preview:
-            return "Preview Ready"
         return "Ready"
 
     def to_safe_dict(
