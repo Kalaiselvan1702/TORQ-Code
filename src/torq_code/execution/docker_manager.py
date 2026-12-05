@@ -10,16 +10,17 @@ import asyncio
 import logging
 import os
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
 
+from torq_code.execution.process import popen_safe, run_async_command_safe, run_command_safe
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_SANDBOX_IMAGE = "torq-sandbox:latest"
-FALLBACK_SANDBOX_IMAGE = "python:3.11-slim"
+_ALLOWED_NON_ROOT_USERS = {"sandboxuser", "1000", "1000:1000"}
 
 
 class DockerHealthManager:
@@ -32,6 +33,7 @@ class DockerHealthManager:
         self._last_status: Optional[dict[str, Any]] = None
         self._last_check_time: float = 0.0
         self._cache_duration_sec: float = 5.0
+        self._last_context_check_time: float = 0.0
         self._is_starting: bool = False
         self._lock = asyncio.Lock()
 
@@ -88,53 +90,107 @@ class DockerHealthManager:
         """Ensure active Docker context points to a working engine on Windows.
 
         If desktop-linux is pointing to an inactive pipe, switches to default context.
+        Caches context health for 60 seconds to avoid redundant process spawning.
         """
+        now = time.monotonic()
+        if self._last_context_check_time and (now - self._last_context_check_time < 60.0):
+            return True
+
         docker_bin = self.find_docker_executable() or "docker"
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         try:
             # Check current context
-            res = subprocess.run(
-                [docker_bin, "context", "show"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-                creationflags=flags,
-            )
+            res = run_command_safe([docker_bin, "context", "show"], timeout=3.0)
             current_context = res.stdout.strip()
 
             # Test if docker info works on current context
-            info_res = subprocess.run(
-                [docker_bin, "info"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-                creationflags=flags,
-            )
+            info_res = run_command_safe([docker_bin, "info"], timeout=4.0)
             if info_res.returncode == 0:
+                self._last_context_check_time = now
                 return True
 
             # If current context failed, test if default context works
             if current_context != "default":
-                default_res = subprocess.run(
-                    [docker_bin, "--context", "default", "info"],
-                    capture_output=True,
-                    text=True,
-                    timeout=4,
-                    creationflags=flags,
-                )
+                default_res = run_command_safe([docker_bin, "--context", "default", "info"], timeout=4.0)
                 if default_res.returncode == 0:
-                    subprocess.run(
-                        [docker_bin, "context", "use", "default"],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                        creationflags=flags,
-                    )
+                    run_command_safe([docker_bin, "context", "use", "default"], timeout=3.0)
                     logger.info("Auto-switched Docker CLI context to 'default'")
+                    self._last_context_check_time = now
                     return True
         except Exception as e:
             logger.debug("Failed context check: %s", e)
         return False
+
+    @staticmethod
+    def _find_sandbox_dockerfile() -> Optional[Path]:
+        """Locate repository docker/sandbox.Dockerfile without trusting arbitrary workspaces."""
+        pkg_root = Path(__file__).resolve().parents[3]
+        candidates = [
+            pkg_root / "docker" / "sandbox.Dockerfile",
+            Path.cwd() / "docker" / "sandbox.Dockerfile",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return None
+
+    @staticmethod
+    def validate_image_security(image_attrs: dict[str, Any]) -> tuple[bool, str]:
+        """Verify that a Docker sandbox image configures an unprivileged non-root user."""
+        config = image_attrs.get("Config") or {}
+        user = str(config.get("User") or "").strip()
+        if not user or user in ("0", "root", "0:0") or user.startswith("root:"):
+            return False, f"Sandbox image configures insecure root/default user ({user or '<empty>'})."
+        return True, f"Validated non-root user '{user}'"
+
+    def ensure_sandbox_image_sync(self, auto_build: bool = True) -> dict[str, Any]:
+        """Validate target sandbox image or build it from docker/sandbox.Dockerfile. Never falls back to root."""
+        try:
+            import docker
+
+            client = docker.from_env(timeout=5)
+        except Exception as e:
+            return {"valid": False, "image": self.sandbox_image, "reason": f"Docker client unavailable: {e}"}
+
+        def _inspect_target() -> Optional[dict[str, Any]]:
+            try:
+                img = client.images.get(self.sandbox_image)
+                return img.attrs or {}
+            except Exception:
+                return None
+
+        attrs = _inspect_target()
+        if attrs is None and auto_build:
+            dockerfile = self._find_sandbox_dockerfile()
+            if dockerfile is not None:
+                docker_bin = self.find_docker_executable() or "docker"
+                logger.info("Building approved sandbox image '%s' from %s", self.sandbox_image, dockerfile)
+                res = run_command_safe(
+                    [docker_bin, "build", "-f", str(dockerfile), "-t", self.sandbox_image, str(dockerfile.parent)],
+                    timeout=180.0,
+                )
+                if res.returncode == 0:
+                    attrs = _inspect_target()
+                else:
+                    return {
+                        "valid": False,
+                        "image": self.sandbox_image,
+                        "reason": f"Failed to build '{self.sandbox_image}': {(res.stderr or res.stdout).strip()}",
+                    }
+
+        if attrs is None:
+            return {
+                "valid": False,
+                "image": self.sandbox_image,
+                "reason": f"Approved sandbox image '{self.sandbox_image}' not found (fail-closed; no root fallback).",
+            }
+
+        is_valid, reason = self.validate_image_security(attrs)
+        return {"valid": is_valid, "image": self.sandbox_image, "reason": reason}
+
+    async def ensure_sandbox_image(self, auto_build: bool = True) -> dict[str, Any]:
+        """Async wrapper around ensure_sandbox_image_sync."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, lambda: self.ensure_sandbox_image_sync(auto_build=auto_build))
 
     async def check_health(self, force_refresh: bool = False) -> dict[str, Any]:
         """Perform comprehensive health check of Docker environment."""
@@ -186,47 +242,45 @@ class DockerHealthManager:
             self._last_check_time = now
             return status
 
-        # Engine is running, query version & sandbox image
+        # Engine is running, query version & validate approved non-root sandbox image (fail closed: no root fallback)
         engine_version: Optional[str] = None
         image_exists = False
+        image_valid = False
+        validation_reason = f"Sandbox image '{self.sandbox_image}' not found."
         try:
             import docker
             client = docker.from_env(timeout=3)
             ver_info = client.version()
             engine_version = ver_info.get("Version")
-            
-            # Check image
+
             try:
-                client.images.get(self.sandbox_image)
+                img = client.images.get(self.sandbox_image)
                 image_exists = True
+                image_valid, validation_reason = self.validate_image_security(img.attrs or {})
             except Exception:
                 image_exists = False
         except Exception:
             engine_version = "available"
 
-        # If sandbox image is missing, check if python:3.11-slim or other fallback exists
-        effective_image = self.sandbox_image
-        if not image_exists:
-            # Check fallback
-            try:
-                import docker
-                client = docker.from_env(timeout=2)
-                client.images.get(FALLBACK_SANDBOX_IMAGE)
-                effective_image = FALLBACK_SANDBOX_IMAGE
-                image_exists = True
-            except Exception:
-                image_exists = False
-
+        sandbox_ready = image_exists and image_valid
         status = {
-            "status": "ready" if image_exists else "image_missing",
-            "available": image_exists,
+            "status": "ready" if sandbox_ready else ("image_insecure" if image_exists else "image_missing"),
+            "available": sandbox_ready,
             "installed": True,
             "running": True,
             "engine_version": engine_version,
-            "image": effective_image,
-            "image_available": image_exists,
-            "message": "Docker Sandbox operational" if image_exists else f"Sandbox image '{self.sandbox_image}' not found.",
-            "instruction": "Sandbox ready for pytest and python compilation" if image_exists else "Run 'docker build' or pull sandbox image.",
+            "image": self.sandbox_image,
+            "image_available": sandbox_ready,
+            "message": (
+                "Docker Sandbox operational"
+                if sandbox_ready
+                else validation_reason
+            ),
+            "instruction": (
+                "Sandbox ready for pytest and python compilation"
+                if sandbox_ready
+                else "Build hardened non-root image via 'docker build -f docker/sandbox.Dockerfile -t torq-sandbox:latest docker/'."
+            ),
         }
 
         self._last_status = status
@@ -250,15 +304,7 @@ class DockerHealthManager:
 
         try:
             logger.info("Attempting background startup of Docker Desktop: %s", desktop_exe)
-            creationflags = 0
-            if sys.platform == "win32":
-                creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW  # type: ignore
-
-            subprocess.Popen(
-                [desktop_exe],
-                creationflags=creationflags,
-                close_fds=True,
-            )
+            popen_safe([desktop_exe], detached=True)
 
             # Poll for engine readiness
             start_t = time.monotonic()
@@ -290,22 +336,20 @@ class DockerHealthManager:
         docker_bin = self.find_docker_executable() or "docker"
         cmd = [
             docker_bin, "run", "--rm",
+            "--read-only",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--user", "1000:1000",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m",
             "--network", "none",
             image,
             "python", "-c", "import sys; print(f'Python {sys.version.split()[0]} ready')"
         ]
 
         try:
-            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                creationflags=flags,
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
-            if proc.returncode == 0:
-                return True, stdout.decode("utf-8", errors="replace").strip()
-            return False, stderr.decode("utf-8", errors="replace").strip()
+            rc, stdout, stderr = await run_async_command_safe(*cmd, timeout=15.0)
+            if rc == 0:
+                return True, stdout
+            return False, stderr
         except Exception as e:
             return False, str(e)

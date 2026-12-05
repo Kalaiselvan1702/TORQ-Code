@@ -6,6 +6,7 @@ OpenAI-compatible API format.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import logging
 from typing import Any
@@ -83,7 +84,7 @@ class GroqProvider(BaseProvider):
             try:
                 from groq import AsyncGroq
 
-                self._clients[api_key] = AsyncGroq(api_key=api_key)
+                self._clients[api_key] = AsyncGroq(api_key=api_key, timeout=45.0)
             except ImportError:
                 raise ProviderUnavailableError(
                     "groq SDK not installed. Run: pip install groq",
@@ -198,9 +199,11 @@ class GroqProvider(BaseProvider):
                 "messages": messages,
                 "temperature": request.temperature,
             }
-            if request.max_tokens:
-                max_allowed = 16384 if "qwen" in target_model.lower() else 8192
-                kwargs["max_tokens"] = min(request.max_tokens, max_allowed)
+            if "qwen" in target_model.lower():
+                max_cap = 16384
+                kwargs["max_tokens"] = min(request.max_tokens or 2048, max_cap)
+            else:
+                kwargs["max_tokens"] = min(request.max_tokens or 4096, 4096)
 
             # Model-specific parameter handling
             if "qwen" in target_model.lower():
@@ -213,7 +216,7 @@ class GroqProvider(BaseProvider):
                 kwargs["tools"] = self.translate_tools(request.tools)
                 kwargs["tool_choice"] = "auto"
 
-            response = await client.chat.completions.create(**kwargs)
+            response = await asyncio.wait_for(client.chat.completions.create(**kwargs), timeout=45.0)
             latency_ms = (time.monotonic() - start) * 1000
 
             return self._normalize_response(response, latency_ms, target_model)
@@ -221,6 +224,37 @@ class GroqProvider(BaseProvider):
         except ProviderUnavailableError:
             raise
         except Exception as e:
+            err_str = str(e).lower()
+            if ("429" in err_str or "rate" in err_str or "quota" in err_str):
+                fallback_model = None
+                if target_model != "qwen/qwen3.8-27b" and self._settings.groq_qwen_api_key:
+                    fallback_model = "qwen/qwen3.8-27b"
+                elif target_model == "qwen/qwen3.8-27b" and self._settings.groq_api_key:
+                    fallback_model = "openai/gpt-oss-120b"
+
+                if fallback_model:
+                    logger.warning("Groq rate limit on %s — attempting cross-model fallback to %s", target_model, fallback_model)
+                    try:
+                        client = self._get_client_for_model(fallback_model)
+                        messages = self._build_messages(request, fallback_model)
+                        fallback_kwargs = dict(kwargs)
+                        fallback_kwargs["model"] = fallback_model
+                        fallback_kwargs["messages"] = messages
+                        if "qwen" in fallback_model.lower():
+                            fallback_kwargs["reasoning_format"] = "parsed"
+                            fallback_kwargs["max_tokens"] = min(request.max_tokens or 1200, 16384)
+                        else:
+                            fallback_kwargs.pop("reasoning_format", None)
+                            fallback_kwargs["max_tokens"] = min(request.max_tokens or 4096, 4096)
+                        response = await asyncio.wait_for(client.chat.completions.create(**fallback_kwargs), timeout=45.0)
+                        latency_ms = (time.monotonic() - start) * 1000
+                        norm_resp = self._normalize_response(response, latency_ms, fallback_model)
+                        norm_resp.requested_model = target_model
+                        norm_resp.fallback_used = True
+                        norm_resp.fallback_reason = f"Cross-model Groq failover from {target_model} (rate limit)"
+                        return norm_resp
+                    except Exception as inner_e:
+                        logger.warning("Cross-model fallback to %s failed: %s", fallback_model, inner_e)
             self._classify_and_raise(e)
             raise  # unreachable, but satisfies type checker
 
@@ -278,11 +312,14 @@ class GroqProvider(BaseProvider):
                     if action_kind == "tool_call" or (tool_name and tool_name in KNOWN_TOOL_NAMES) or "tool_arguments" in extracted:
                         if not tool_name:
                             tool_name = action_kind
-                        tool_args = extracted.get("tool_arguments") or extracted.get("arguments") or extracted.get("args")
-                        if tool_args is None or not isinstance(tool_args, dict):
+                        tool_args = next(
+                            (extracted[k] for k in ("tool_arguments", "arguments", "args") if k in extracted and isinstance(extracted[k], dict)),
+                            None,
+                        )
+                        if tool_args is None:
                             tool_args = {
                                 k: v for k, v in extracted.items()
-                                if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text"}
+                                if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text", "tool_arguments", "arguments", "args"}
                             }
                         if tool_name:
                             tool_calls.append(ToolCallRequest(
@@ -322,8 +359,22 @@ class GroqProvider(BaseProvider):
             raise ProviderAuthError(f"Groq auth error: {error_type}", provider=self.name)
 
         if "429" in error_str or "rate" in error_str or "quota" in error_str:
+            retry_after = 2.0
+            import re
+            m = re.search(r"try again in (?:(\d+)m)?(\d+(?:\.\d+)?)s", error_str)
+            if m:
+                try:
+                    mins = float(m.group(1)) if m.group(1) else 0.0
+                    secs = float(m.group(2)) if m.group(2) else 0.0
+                    retry_after = mins * 60.0 + secs
+                except Exception:
+                    pass
+            elif "tpd" in error_str or "day" in error_str:
+                retry_after = 3600.0
             raise ProviderQuotaError(
-                f"Groq rate/quota limit: {error_type}", provider=self.name
+                f"Groq rate/quota limit: {error_type}",
+                provider=self.name,
+                retry_after_seconds=retry_after,
             )
 
         if any(kw in error_str for kw in ("500", "502", "503", "504", "internal")):
@@ -368,3 +419,13 @@ class GroqProvider(BaseProvider):
                 return ProviderHealth.UNAVAILABLE
             logger.debug("Groq health check non-destructive probe: %s", e)
             return ProviderHealth.DEGRADED
+
+    async def aclose(self) -> None:
+        """Close all cached AsyncGroq HTTP clients cleanly on shutdown."""
+        for client in list(self._clients.values()):
+            try:
+                if hasattr(client, "close"):
+                    await client.close()
+            except Exception:
+                pass
+        self._clients.clear()

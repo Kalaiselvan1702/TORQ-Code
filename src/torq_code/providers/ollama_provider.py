@@ -64,6 +64,19 @@ class OllamaProvider(BaseProvider):
         self._model_id = settings.ollama_model
         self._resolved_model_id: str | None = None
         self._timeout = settings.model_request_timeout_seconds
+        self._client: httpx.AsyncClient | None = None
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Get or lazily create a persistent, pooled HTTP client for local Ollama."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(timeout=self._timeout)
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close persistent HTTP client on shutdown."""
+        if self._client and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
 
     @property
     def name(self) -> str:
@@ -79,6 +92,7 @@ class OllamaProvider(BaseProvider):
     def _build_messages(self, request: InferenceRequest) -> list[dict[str, str]]:
         """Convert normalized messages to Ollama chat format."""
         messages: list[dict[str, str]] = []
+        call_id_to_name: dict[str, str] = {}
 
         for msg in request.messages:
             if msg.role == MessageRole.SYSTEM:
@@ -88,6 +102,9 @@ class OllamaProvider(BaseProvider):
             elif msg.role == MessageRole.ASSISTANT:
                 content = msg.content or ""
                 if msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        if tc.call_id:
+                            call_id_to_name[tc.call_id] = tc.name
                     # Encode tool calls as JSON in content for Ollama
                     tc_data = [
                         {"action": "tool_call", "tool_name": tc.name, "tool_arguments": tc.arguments}
@@ -96,8 +113,9 @@ class OllamaProvider(BaseProvider):
                     content = json.dumps(tc_data[0] if len(tc_data) == 1 else tc_data)
                 messages.append({"role": "assistant", "content": content})
             elif msg.role == MessageRole.TOOL:
-                # Ollama doesn't have a native tool role — inject as user message
-                tool_result = f"[Tool Result for {msg.tool_call_id}]: {msg.content or ''}"
+                # Ollama doesn't have a native tool role — inject as user message with resolved tool name
+                tool_name = call_id_to_name.get(msg.tool_call_id or "", msg.tool_call_id or "tool")
+                tool_result = f"[Tool Result for {tool_name} ({msg.tool_call_id or ''})]:\n{msg.content or ''}"
                 messages.append({"role": "user", "content": tool_result})
 
         return messages
@@ -106,7 +124,6 @@ class OllamaProvider(BaseProvider):
         self, messages: list[dict[str, str]], tools: list[ToolDefinition] | None
     ) -> list[dict[str, str]]:
         """Inject structured action schema into the system prompt for Ollama."""
-        tool_descriptions = ""
         if tools:
             tool_list = []
             for tool in tools:
@@ -115,17 +132,21 @@ class OllamaProvider(BaseProvider):
                     f"  Parameters: {json.dumps(tool.parameters, indent=2)}"
                 )
             tool_descriptions = "\n\nAvailable tools:\n" + "\n".join(tool_list)
-
-        schema_instruction = (
-            "You MUST respond with a single valid JSON object matching this schema:\n"
-            f"```json\n{json.dumps(ACTION_SCHEMA, indent=2)}\n```\n"
-            f"{tool_descriptions}\n\n"
-            "For tool_call: set tool_name and tool_arguments.\n"
-            "For final_response: set text with your answer.\n"
-            "For clarification_needed: set text with your question.\n"
-            "For approval_required: set text describing what needs approval.\n"
-            "Respond ONLY with JSON. No markdown, no explanation outside JSON."
-        )
+            schema_instruction = (
+                "You MUST respond with a valid JSON object in one of the following formats:\n\n"
+                "1. To invoke a tool:\n"
+                '{"action": "tool_call", "tool_name": "<tool_name>", "tool_arguments": {"<param>": "<value>"}}\n\n'
+                "2. When done or answering directly:\n"
+                '{"action": "final_response", "text": "<your complete, structured markdown answer here>"}\n\n'
+                f"{tool_descriptions}\n\n"
+                "CRITICAL: Do NOT return a JSON Schema definition. Respond ONLY with a valid JSON object with action and either tool_arguments or text."
+            )
+        else:
+            schema_instruction = (
+                "Tools are NOT available in this step. Do NOT emit tool_call.\n"
+                "You MUST respond with a single valid JSON object containing your complete markdown answer:\n"
+                '{"action": "final_response", "text": "<your complete, structured markdown answer here>"}'
+            )
 
         # Prepend or merge with existing system message
         if messages and messages[0]["role"] == "system":
@@ -177,24 +198,24 @@ class OllamaProvider(BaseProvider):
             messages = self._build_messages(request)
             messages = self._inject_schema_instruction(messages, request.tools)
 
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                model_name = await self._resolve_actual_model_name(client)
-                payload: dict[str, Any] = {
-                    "model": model_name,
-                    "messages": messages,
-                    "stream": False,
-                    "format": "json",  # Request JSON output mode
-                }
+            client = await self._get_client()
+            model_name = await self._resolve_actual_model_name(client)
+            payload: dict[str, Any] = {
+                "model": model_name,
+                "messages": messages,
+                "stream": False,
+                "format": "json",  # Request JSON output mode
+            }
 
-                if request.temperature is not None:
-                    payload["options"] = {"temperature": request.temperature}
+            if request.temperature is not None:
+                payload["options"] = {"temperature": request.temperature}
 
-                response = await client.post(
-                    f"{self._base_url}/api/chat",
-                    json=payload,
-                )
-                response.raise_for_status()
-                data = response.json()
+            response = await client.post(
+                f"{self._base_url}/api/chat",
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
 
             latency_ms = (time.monotonic() - start) * 1000
             return self._normalize_response(data, latency_ms)
@@ -221,7 +242,7 @@ class OllamaProvider(BaseProvider):
                 f"Ollama HTTP error {e.response.status_code}",
                 provider=self.name,
             )
-        except (ProviderUnavailableError, ProviderTransientError):
+        except (ProviderUnavailableError, ProviderTransientError, ProviderResponseError):
             raise
         except Exception as e:
             raise ProviderTransientError(
@@ -257,11 +278,14 @@ class OllamaProvider(BaseProvider):
             if action == "tool_call" or tool_name or "tool_arguments" in parsed:
                 if not tool_name:
                     tool_name = action
-                tool_args = parsed.get("tool_arguments") or parsed.get("arguments") or parsed.get("args")
-                if tool_args is None or not isinstance(tool_args, dict):
+                tool_args = next(
+                    (parsed[k] for k in ("tool_arguments", "arguments", "args") if k in parsed and isinstance(parsed[k], dict)),
+                    None,
+                )
+                if tool_args is None:
                     tool_args = {
                         k: v for k, v in parsed.items()
-                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text"}
+                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "text", "tool_arguments", "arguments", "args"}
                     }
                 if tool_name:
                     tool_calls.append(ToolCallRequest(
@@ -285,8 +309,16 @@ class OllamaProvider(BaseProvider):
                 text = parsed.get("reason") or parsed.get("text") or content
                 kind = ResponseKind.CLARIFICATION
 
+            elif "properties" in parsed and "type" in parsed:
+                # Model echoed raw schema instead of generating response — trigger retry/failover
+                logger.warning("Ollama returned raw schema definition")
+                raise ProviderResponseError(
+                    "Ollama echoed JSON schema instead of generating a valid response",
+                    provider=self.name,
+                )
+
             else:
-                text = parsed.get("text") or content
+                text = parsed.get("text") or parsed.get("summary") or parsed.get("explanation") or content
                 kind = ResponseKind.FINAL
 
         except (json.JSONDecodeError, TypeError, KeyError):

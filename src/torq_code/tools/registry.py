@@ -6,6 +6,7 @@ discover and execute tools. All tools are registered at startup.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -79,6 +80,79 @@ class ToolRegistry:
         meta = self._metadata.get(name)
         return meta.requires_approval if meta else True
 
+    @staticmethod
+    def _matches_json_type(value: Any, expected_type: str) -> bool:
+        """Check Python value against JSON Schema primitive types."""
+        if expected_type == "string":
+            return isinstance(value, str)
+        if expected_type == "integer":
+            return isinstance(value, int) and not isinstance(value, bool)
+        if expected_type == "number":
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+        if expected_type == "boolean":
+            return isinstance(value, bool)
+        if expected_type == "array":
+            return isinstance(value, list)
+        if expected_type == "object":
+            return isinstance(value, dict)
+        return True
+
+    def validate_arguments(self, meta: ToolMetadata, arguments: Any) -> dict[str, Any]:
+        """Validate tool call arguments against the tool's JSON Schema before execution."""
+        if arguments is None:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            raise ToolValidationError(
+                f"Tool '{meta.name}' expected object arguments, got {type(arguments).__name__}."
+            )
+
+        schema = meta.parameters or {}
+        properties: dict[str, Any] = schema.get("properties") or {}
+        required: list[str] = list(schema.get("required") or [])
+
+        # Check unknown keys
+        unknown = [k for k in arguments if k not in properties]
+        if unknown:
+            raise ToolValidationError(
+                f"Tool '{meta.name}' received unknown argument(s): {', '.join(sorted(unknown))}. "
+                f"Allowed: {', '.join(sorted(properties)) or '(none)'}"
+            )
+
+        # Populate schema defaults without mutating caller dict
+        validated = dict(arguments)
+        for prop_name, prop_schema in properties.items():
+            if prop_name not in validated and isinstance(prop_schema, dict) and "default" in prop_schema:
+                validated[prop_name] = prop_schema["default"]
+
+        # Check required fields
+        missing = [req for req in required if req not in validated or validated[req] is None]
+        if missing:
+            raise ToolValidationError(
+                f"Tool '{meta.name}' missing required argument(s): {', '.join(missing)}"
+            )
+
+        # Validate types
+        for key, val in validated.items():
+            if val is None and key not in required:
+                continue
+            prop_schema = properties.get(key) or {}
+            expected_type = prop_schema.get("type")
+            if expected_type and not self._matches_json_type(val, expected_type):
+                raise ToolValidationError(
+                    f"Tool '{meta.name}' argument '{key}' must be {expected_type}, got {type(val).__name__}."
+                )
+            if expected_type == "array" and isinstance(val, list):
+                item_schema = prop_schema.get("items") or {}
+                item_type = item_schema.get("type") if isinstance(item_schema, dict) else None
+                if item_type:
+                    for idx, elem in enumerate(val):
+                        if not self._matches_json_type(elem, item_type):
+                            raise ToolValidationError(
+                                f"Tool '{meta.name}' argument '{key}[{idx}]' must be {item_type}, got {type(elem).__name__}."
+                            )
+
+        return validated
+
     async def execute(
         self,
         name: str,
@@ -87,17 +161,7 @@ class ToolRegistry:
         *,
         approved: bool = False,
     ) -> ToolResult:
-        """Validate and execute a tool.
-
-        Args:
-            name: Tool name.
-            arguments: Tool arguments (will be validated).
-            workspace_root: Canonical workspace path.
-            approved: Whether human approval has been given.
-
-        Returns:
-            Structured tool result.
-        """
+        """Validate and execute a tool with real asyncio timeout enforcement."""
         # 1. Look up tool
         handler = self.get_tool(name)
         meta = self.get_metadata(name)
@@ -108,17 +172,20 @@ class ToolRegistry:
                 f"Tool '{name}' requires human approval before execution"
             )
 
-        # 3. Execute with timeout tracking
+        # 3. Validate arguments against JSON schema
+        validated_args = self.validate_arguments(meta, arguments)
+
+        # 4. Execute with real asyncio timeout enforcement
         start = time.monotonic()
         try:
-            result = await handler.execute(arguments, workspace_root)
-        except Exception as e:
-            elapsed = time.monotonic() - start
-            if elapsed >= meta.timeout_seconds:
-                raise ToolTimeoutError(
-                    f"Tool '{name}' exceeded timeout of {meta.timeout_seconds}s"
-                )
-            raise
+            result = await asyncio.wait_for(
+                handler.execute(validated_args, workspace_root),
+                timeout=float(meta.timeout_seconds),
+            )
+        except asyncio.TimeoutError as exc:
+            raise ToolTimeoutError(
+                f"Tool '{name}' exceeded timeout of {meta.timeout_seconds}s"
+            ) from exc
 
         elapsed_ms = (time.monotonic() - start) * 1000
         logger.info(

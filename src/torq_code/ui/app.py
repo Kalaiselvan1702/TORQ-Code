@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
+import os
+import secrets
 import subprocess
 import sys
+from urllib.parse import urlparse
 import uuid
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -23,13 +28,22 @@ from torq_code.agent.memory import CommonKnowledgeBase, ExecutionMode, WorkingMe
 from torq_code.agent.state import EventType, RunPhase, RunState
 from torq_code.config import ProviderName, Settings
 from torq_code.execution.docker_manager import DockerHealthManager
+from torq_code.execution.process import popen_safe, run_command_safe
 from torq_code.execution.sandbox import DockerSandboxManager
 from torq_code.gateway.model_gateway import ModelGateway
 from torq_code.gateway.model_registry import ModelRegistry, ModelSpec
 from torq_code.providers.ollama_runtime import OllamaRuntimeManager
 from torq_code.tools.registry import create_default_registry
-from torq_code.workspace import get_workspace_tree, resolve_safe_path, validate_workspace_access
+from torq_code.workspace import (
+    get_workspace_tree,
+    is_secret_path,
+    is_symlink_or_junction,
+    resolve_safe_path,
+    validate_workspace_access,
+    validate_workspace_write_access,
+)
 from torq_code.workspace.snapshot import WorkspaceSnapshotManager
+from torq_code.ui.session_store import SQLiteSessionStore
 from torq_code.workspace.watcher import WorkspaceWatcher
 
 logger = logging.getLogger(__name__)
@@ -154,103 +168,279 @@ class PrivacyUpdateRequest(BaseModel):
     allow_cloud_code_context: Optional[bool] = None
 
 
-def _get_projects_file() -> Path:
-    """Return persistent projects registry JSON path."""
+def _is_transient_test_workspace(path_str: str) -> bool:
+    """Return True only for clearly disposable automated-test temp directories."""
+    if not path_str:
+        return True
+    norm = path_str.replace("\\", "/").lower()
+    parts = [p for p in norm.split("/") if p]
+    if any(
+        p.startswith("pytest-of-")
+        or p.startswith("torq_sandbox_")
+        or p.startswith("torq_4m_")
+        or p.startswith("torq_clean_")
+        or p.startswith("torq_final_pkg_")
+        or p.startswith("test_ui_")
+        or p.startswith("test_sqlite_session_persistenc")
+        or p.startswith("test_phase9_")
+        for p in parts
+    ):
+        return True
+    import re
+    if any(re.fullmatch(r"pytest-\d+", p) for p in parts):
+        return True
+    if "/torq/qa-runs/" in norm or norm.endswith("/torq/qa-runs"):
+        return True
+    return False
+
+
+def _get_projects_file(workspace_root: Optional[str] = None) -> Path:
+    """Return persistent projects registry JSON path, isolated during pytest runs."""
+    env_override = os.environ.get("TORQ_PROJECTS_FILE")
+    if env_override:
+        p = Path(env_override)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+    if os.environ.get("PYTEST_CURRENT_TEST") and workspace_root:
+        meta_dir = Path(workspace_root).resolve() / ".torq"
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        return meta_dir / "projects.json"
     config_dir = Path.home() / ".torq"
     config_dir.mkdir(parents=True, exist_ok=True)
     return config_dir / "projects.json"
 
 
-def _load_persisted_projects(initial_ws: str) -> list[str]:
-    """Load persistent project list from disk, preserving existing folders."""
+def _dedupe_project_paths(paths: list[str]) -> list[str]:
+    """Deduplicate workspace paths preserving order and Windows case-insensitivity."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for raw in paths:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        try:
+            resolved = str(Path(raw).resolve())
+        except Exception:
+            continue
+        key = os.path.normcase(resolved)
+        if key not in seen:
+            seen.add(key)
+            result.append(resolved)
+    return result
+
+
+def _load_persisted_projects(initial_ws: str, projects_file: Optional[Path] = None) -> list[str]:
+    """Load persistent user project list, filtering missing/transient test paths."""
     initial_res = str(Path(initial_ws).resolve())
+    is_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    target_file = projects_file or _get_projects_file(initial_res)
+    loaded: list[str] = []
+    dirty = False
     try:
-        f = _get_projects_file()
-        if f.exists():
-            data = json.loads(f.read_text(encoding="utf-8"))
+        if target_file.exists():
+            data = json.loads(target_file.read_text(encoding="utf-8"))
             if isinstance(data, list):
-                valid = [p for p in data if isinstance(p, str) and Path(p).exists() and Path(p).is_dir()]
-                if initial_res not in valid and Path(initial_res).exists() and Path(initial_res).is_dir():
-                    valid.insert(0, initial_res)
-                if valid:
-                    return valid
+                for p in data:
+                    if not isinstance(p, str):
+                        dirty = True
+                        continue
+                    if not is_pytest and _is_transient_test_workspace(p):
+                        dirty = True
+                        continue
+                    try:
+                        p_obj = Path(p).resolve()
+                        if p_obj.exists() and p_obj.is_dir():
+                            loaded.append(str(p_obj))
+                        else:
+                            dirty = True
+                    except Exception:
+                        dirty = True
     except Exception as e:
         logger.warning("Could not load persisted projects: %s", e)
-    return [initial_res]
+
+    deduped = _dedupe_project_paths(loaded)
+    initial_key = os.path.normcase(initial_res)
+    if (is_pytest or not _is_transient_test_workspace(initial_res)) and all(
+        os.path.normcase(p) != initial_key for p in deduped
+    ):
+        if Path(initial_res).exists() and Path(initial_res).is_dir():
+            deduped.insert(0, initial_res)
+            dirty = True
+
+    if dirty and deduped:
+        _save_persisted_projects(deduped, projects_file=target_file)
+
+    return deduped or [initial_res]
 
 
-def _save_persisted_projects(projects: list[str]) -> None:
-    """Save persistent project list to disk."""
+def _save_persisted_projects(projects: list[str], projects_file: Optional[Path] = None, workspace_root: Optional[str] = None) -> None:
+    """Save persistent project list to disk, excluding transient test directories in production."""
+    is_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
     try:
-        f = _get_projects_file()
-        f.write_text(json.dumps(projects, indent=2), encoding="utf-8")
+        f = projects_file or _get_projects_file(workspace_root)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        filtered = projects if is_pytest else [p for p in projects if not _is_transient_test_workspace(p)]
+        deduped = _dedupe_project_paths(filtered)[:15]
+        f.write_text(json.dumps(deduped, indent=2), encoding="utf-8")
     except Exception as e:
         logger.warning("Could not persist projects: %s", e)
 
 
+_TK_PICKER_SCRIPT = """
+import sys
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog
+
+init_dir = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else str(Path.cwd())
+root = tk.Tk()
+root.withdraw()
+try:
+    root.wm_attributes("-topmost", 1)
+    root.focus_force()
+except Exception:
+    pass
+folder = filedialog.askdirectory(initialdir=init_dir, title="TORQ CODE — Select Project Folder")
+root.destroy()
+if folder:
+    sys.stdout.write(str(Path(folder).resolve()))
+"""
+
+
 def _pick_directory_native(initial_dir: Optional[str] = None) -> Optional[str]:
-    """Launch native OS directory picker dialog using Tkinter."""
+    """Launch native OS directory picker dialog safely in an isolated Python process."""
+    target_init = initial_dir or str(Path.cwd())
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        root.wm_attributes("-topmost", 1)
-        folder = filedialog.askdirectory(
-            initialdir=initial_dir or str(Path.cwd()),
-            title="TORQ CODE — Select Project Folder"
+        proc = subprocess.run(
+            [sys.executable, "-c", _TK_PICKER_SCRIPT, target_init],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=120.0,
         )
-        root.destroy()
-        return str(Path(folder).resolve()) if folder else None
+        if proc.returncode != 0:
+            err_detail = (proc.stderr or "").strip() or f"Picker exited with code {proc.returncode}"
+            raise RuntimeError(err_detail)
+        selected = (proc.stdout or "").strip()
+        return str(Path(selected).resolve()) if selected else None
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Native folder dialog timed out.") from exc
     except Exception as e:
         logger.warning("Native directory picker failed: %s", e)
-        return None
+        raise
 
 
 def _get_git_info(workspace_dir: str) -> dict[str, Any]:
-    """Retrieve current branch and available local branches safely."""
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    try:
-        branch = subprocess.check_output(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            cwd=workspace_dir,
-            text=True,
-            stderr=subprocess.DEVNULL,
-            creationflags=flags,
-        ).strip()
-        branches_raw = subprocess.check_output(
-            ["git", "branch", "--list", "--format=%(refname:short)"],
-            cwd=workspace_dir,
-            text=True,
-            stderr=subprocess.DEVNULL,
-            creationflags=flags,
-        ).split()
-        return {
-            "is_git": True,
-            "branch": branch,
-            "branches": branches_raw or [branch],
-        }
-    except Exception:
+    """Retrieve current branch and available local branches safely without spawning subprocesses."""
+    ws_path = Path(workspace_dir)
+    git_dir = ws_path / ".git"
+
+    if not git_dir.exists():
         return {
             "is_git": False,
             "branch": "local",
             "branches": ["local"],
         }
 
+    try:
+        # Support worktrees where .git is a file containing "gitdir: ..."
+        actual_git_dir = git_dir
+        if git_dir.is_file():
+            content = git_dir.read_text(encoding="utf-8", errors="ignore").strip()
+            if content.startswith("gitdir:"):
+                gitdir_target = content[7:].strip()
+                target_p = Path(gitdir_target)
+                actual_git_dir = target_p if target_p.is_absolute() else (ws_path / target_p).resolve()
 
-def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> FastAPI:
+        if actual_git_dir.is_dir():
+            branch = "main"
+            head_file = actual_git_dir / "HEAD"
+            if head_file.is_file():
+                head_content = head_file.read_text(encoding="utf-8", errors="ignore").strip()
+                if head_content.startswith("ref: refs/heads/"):
+                    branch = head_content[16:].strip()
+                elif head_content:
+                    branch = head_content[:8].strip()
+
+            branches_set: set[str] = set()
+            if branch:
+                branches_set.add(branch)
+
+            # Discover local branches from refs/heads
+            heads_dir = actual_git_dir / "refs" / "heads"
+            if heads_dir.is_dir():
+                for ref_path in heads_dir.rglob("*"):
+                    if ref_path.is_file():
+                        branches_set.add(ref_path.relative_to(heads_dir).as_posix())
+
+            # Also check packed-refs
+            packed_refs = actual_git_dir / "packed-refs"
+            if packed_refs.is_file():
+                for line in packed_refs.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = line.strip()
+                    if line and not line.startswith(("#", "^")):
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1].startswith("refs/heads/"):
+                            branches_set.add(parts[1][11:].strip())
+
+            branch_list = sorted(list(branches_set)) if branches_set else [branch]
+            return {
+                "is_git": True,
+                "branch": branch,
+                "branches": branch_list,
+            }
+    except Exception as e:
+        logger.debug("Pure Python git read failed for %s: %s; falling back to safe subprocess", workspace_dir, e)
+
+    # Subprocess fallback only if filesystem read encountered an unexpected edge case
+    try:
+        res_branch = run_command_safe(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=workspace_dir,
+            timeout=2.0,
+        )
+        if res_branch.returncode == 0 and res_branch.stdout.strip():
+            branch = res_branch.stdout.strip()
+            res_branches = run_command_safe(
+                ["git", "branch", "--list", "--format=%(refname:short)"],
+                cwd=workspace_dir,
+                timeout=2.0,
+            )
+            branches_raw = res_branches.stdout.split() if res_branches.returncode == 0 else [branch]
+            return {
+                "is_git": True,
+                "branch": branch,
+                "branches": branches_raw or [branch],
+            }
+    except Exception:
+        pass
+
+    return {
+        "is_git": False,
+        "branch": "local",
+        "branches": ["local"],
+    }
+
+
+def create_ui_app(
+    workspace_root: str,
+    settings: Optional[Settings] = None,
+    session_db_path: Optional[Path] = None,
+    projects_file: Optional[Path] = None,
+) -> FastAPI:
     """Factory creating the FastAPI Web Dashboard app."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        startup_tasks: list[asyncio.Task[Any]] = []
         # Asynchronously verify or launch Ollama background service without blocking startup
         try:
-            asyncio.create_task(OllamaRuntimeManager.get_instance().ensure_running(timeout=4.0))
+            startup_tasks.append(asyncio.create_task(OllamaRuntimeManager.get_instance().ensure_running(timeout=4.0)))
         except Exception as e:
             logger.warning("Ollama background launch task error: %s", e)
 
         # Asynchronously verify Docker health and auto-detect context non-blocking
         try:
-            asyncio.create_task(DockerHealthManager.get_instance().check_health(force_refresh=True))
+            startup_tasks.append(asyncio.create_task(DockerHealthManager.get_instance().check_health(force_refresh=True)))
         except Exception as e:
             logger.warning("Docker health startup check error: %s", e)
 
@@ -261,6 +451,19 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             logger.warning("Failed to start initial workspace watcher: %s", e)
 
         yield
+
+        # Cancel any still-running background tasks cleanly before closing resources
+        for bg_task in startup_tasks:
+            if not bg_task.done():
+                bg_task.cancel()
+        if startup_tasks:
+            await asyncio.gather(*startup_tasks, return_exceptions=True)
+
+        # Cleanup persistent ModelGateway HTTP clients on shutdown
+        try:
+            await shared_gateway.aclose()
+        except Exception:
+            pass
 
         # Cleanup watcher on shutdown
         try:
@@ -276,9 +479,66 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     app = FastAPI(title="TORQ CODE Dashboard", version="0.1.0", lifespan=lifespan)
     settings = settings or Settings()
+    shared_gateway = ModelGateway(settings)
+    app.state.gateway = shared_gateway
+    api_token = os.environ.get("TORQ_API_TOKEN") or secrets.token_urlsafe(32)
+    app.state.api_token = api_token
+
+    _TRUSTED_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-TORQ-Token", "Authorization"],
+    )
+
+    @app.middleware("http")
+    async def local_api_security_middleware(request: Request, call_next):
+        """Enforce localhost origin checks and per-server API token on writable endpoints."""
+        host_header = (request.headers.get("host") or "").split(":")[0].lower()
+        if host_header and host_header not in _TRUSTED_LOCAL_HOSTS:
+            return JSONResponse(status_code=403, content={"detail": "Untrusted Host header."})
+
+        path = request.url.path
+        if path.startswith("/api"):
+            origin = request.headers.get("origin")
+            if origin:
+                parsed_origin = urlparse(origin)
+                origin_host = (parsed_origin.hostname or "").lower()
+                if origin_host not in {"127.0.0.1", "localhost", "::1"}:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": f"Cross-origin request from '{origin}' blocked."},
+                    )
+
+            referer = request.headers.get("referer")
+            if referer and not origin:
+                parsed_ref = urlparse(referer)
+                ref_host = (parsed_ref.hostname or "").lower()
+                if ref_host and ref_host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Untrusted cross-origin Referer blocked."},
+                    )
+
+            if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                header_token = request.headers.get("X-TORQ-Token") or ""
+                if not header_token:
+                    auth_header = request.headers.get("Authorization") or ""
+                    if auth_header.lower().startswith("bearer "):
+                        header_token = auth_header[7:].strip()
+                if not header_token or not hmac.compare_digest(header_token, api_token):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "Missing or invalid X-TORQ-Token for writable API operation."},
+                    )
+
+        return await call_next(request)
     
     initial_ws_resolved = str(Path(workspace_root).resolve())
-    persisted_projects = _load_persisted_projects(initial_ws_resolved)
+    resolved_projects_file = projects_file or _get_projects_file(initial_ws_resolved)
+    persisted_projects = _load_persisted_projects(initial_ws_resolved, projects_file=resolved_projects_file)
 
     # Mutable state for active workspace, provider preference, and execution tracking
     state_store = {
@@ -290,6 +550,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         "allow_cloud_code_context": settings.allow_cloud_code_context,
         "active_run_id": None,
     }
+    app.state.state_store = state_store
 
     # Active running tasks registry for instant cancellation
     active_runs: dict[str, dict[str, Any]] = {}
@@ -337,29 +598,53 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         except Exception as e:
             logger.warning("Failed to persist knowledge base: %s", e)
 
-    # Sessions Store: session_id -> {id, name, mode, working_memory, history}
-    sessions_store: dict[str, dict[str, Any]] = {
-        "session-1": {
+    # Durable local SQLite Sessions Store scoped by workspace_root
+    session_store = SQLiteSessionStore(db_path=session_db_path)
+
+    def _default_session() -> dict[str, Any]:
+        return {
             "id": "session-1",
             "name": "Session 1",
             "mode": ExecutionMode.AGENT.value,
             "working_memory": None,
             "history": [],
+            "task_history": [],
+            "last_run_id": None,
+            "checkpoint_id": None,
         }
-    }
+
+    def _load_sessions_for_ws(ws_root_path: str) -> dict[str, dict[str, Any]]:
+        loaded = session_store.load_workspace_sessions(ws_root_path)
+        if not loaded:
+            s1 = _default_session()
+            loaded = {"session-1": s1}
+            session_store.save_session(ws_root_path, s1)
+        return loaded
+
+    def _persist_session(sid: str) -> None:
+        if sid in sessions_store:
+            session_store.save_session(state_store["ws_root"], sessions_store[sid])
+
+    sessions_store: dict[str, dict[str, Any]] = _load_sessions_for_ws(initial_ws_resolved)
 
     @app.get("/", response_class=HTMLResponse)
     async def get_index() -> str:
-        """Serve the dashboard web UI."""
+        """Serve the dashboard web UI with an injected per-session CSRF/API token."""
         html_file = Path(__file__).parent / "index.html"
-        return html_file.read_text(encoding="utf-8") if html_file.exists() else "<h1>TORQ CODE</h1>"
+        if not html_file.exists():
+            return "<h1>TORQ CODE</h1>"
+        html = html_file.read_text(encoding="utf-8")
+        return html.replace("__TORQ_API_TOKEN__", api_token, 1)
 
     @app.get("/api/status")
-    async def get_status() -> dict[str, Any]:
-        """Return system readiness, provider availability, git info, and sandbox health."""
+    async def get_status(probe: bool = Query(False, description="Optionally probe cloud provider metadata")) -> dict[str, Any]:
+        """Return system readiness, real configuration, provider availability, git info, and sandbox health."""
         live_settings = Settings()
-        kb = _get_knowledge_base()
-        git_info = _get_git_info(state_store["ws_root"])
+        ws_path_obj = Path(state_store["ws_root"])
+        ws_accessible = ws_path_obj.exists() and ws_path_obj.is_dir()
+        ws_writable = bool(ws_accessible and os.access(ws_path_obj, os.W_OK))
+        kb = _get_knowledge_base() if ws_accessible else CommonKnowledgeBase(project_name=ws_path_obj.name)
+        git_info = _get_git_info(state_store["ws_root"]) if ws_accessible else {"is_git": False, "branch": "unavailable", "branches": []}
         docker_mgr = DockerHealthManager.get_instance()
         docker_status = await docker_mgr.check_health()
 
@@ -377,6 +662,17 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         gemini_configured = live_settings.is_provider_configured(ProviderName.GEMINI)
         groq_configured = live_settings.is_provider_configured(ProviderName.GROQ)
 
+        cloud_probes: dict[str, str] = {}
+        if probe:
+            if groq_configured:
+                try:
+                    groq_health = await shared_gateway._providers[ProviderName.GROQ].health_check()
+                    cloud_probes["groq"] = groq_health.value
+                except Exception:
+                    cloud_probes["groq"] = "error"
+            if gemini_configured:
+                cloud_probes["gemini"] = "configured"
+
         # Determine effective active provider
         if state_store.get("offline_only"):
             active_prov = "ollama"
@@ -389,14 +685,37 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         else:
             active_prov = "ollama"
 
+        provider_order = [
+            p.value if hasattr(p, "value") else str(p)
+            for p in (live_settings.model_provider_order if isinstance(live_settings.model_provider_order, list) else [live_settings.model_provider_order])
+        ]
+        safe_models = [
+            spec.to_safe_dict(
+                live_settings,
+                ollama_reachable=ollama_reachable,
+                installed_ollama_models=ollama_installed_models,
+            )
+            for spec in ModelRegistry.get_all_models(live_settings)
+        ]
+
         return {
             "workspace_root": state_store["ws_root"],
-            "workspace_name": Path(state_store["ws_root"]).name,
+            "workspace_name": ws_path_obj.name,
+            "workspace_health": {
+                "accessible": ws_accessible,
+                "writable": ws_writable,
+                "path": state_store["ws_root"],
+            },
             "recent_workspaces": state_store["recent_workspaces"],
             "git": git_info,
             "offline_only": state_store.get("offline_only", False),
             "active_run_id": state_store.get("active_run_id"),
             "is_executing": state_store.get("active_run_id") is not None,
+            "api_health": {
+                "status": "healthy",
+                "version": "0.1.0",
+                "auth_protected": True,
+            },
             "providers": {
                 "gemini": gemini_configured,
                 "groq": groq_configured,
@@ -405,13 +724,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "provider_details": {
                 "gemini": {
                     "configured": gemini_configured,
-                    "status": "configured" if gemini_configured else "not_configured",
+                    "status": cloud_probes.get("gemini") or ("configured" if gemini_configured else "not_configured"),
                     "model": live_settings.gemini_model,
+                    "thinking_level": live_settings.gemini_thinking_level.value,
                 },
                 "groq": {
                     "configured": groq_configured,
-                    "status": "configured" if groq_configured else "not_configured",
+                    "qwen_configured": bool(live_settings.groq_qwen_api_key),
+                    "status": cloud_probes.get("groq") or ("configured" if groq_configured else "not_configured"),
                     "model": live_settings.groq_model,
+                    "qwen_model": live_settings.groq_qwen_model,
                 },
                 "ollama": {
                     "configured": True,
@@ -423,6 +745,15 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     "executable_found": ollama_mgr.find_ollama_executable() is not None,
                     "url": live_settings.ollama_base_url,
                 },
+            },
+            "provider_order": provider_order,
+            "models": safe_models,
+            "limits": {
+                "max_agent_iterations": live_settings.max_agent_iterations,
+                "max_repair_attempts": live_settings.max_repair_attempts,
+                "model_request_timeout_seconds": live_settings.model_request_timeout_seconds,
+                "tool_timeout_seconds": live_settings.tool_timeout_seconds,
+                "max_file_read_bytes": live_settings.max_file_read_bytes,
             },
             "active_provider": active_prov,
             "cloud_inference": state_store.get("allow_cloud_inference", live_settings.allow_cloud_inference),
@@ -465,31 +796,35 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
     @app.post("/api/workspace/pick-folder")
     async def pick_folder_endpoint() -> dict[str, Any]:
-        """Invoke native OS directory picker dialog asynchronously."""
+        """Invoke native OS directory picker dialog safely in an isolated subprocess."""
         try:
             folder = await asyncio.to_thread(_pick_directory_native, state_store.get("ws_root"))
             if folder:
                 p = Path(folder).resolve()
-                if p.exists() and p.is_dir():
-                    return {"canceled": False, "path": str(p), "name": p.name}
+                _validate_workspace_target(p, folder)
+                return {"canceled": False, "path": str(p), "name": p.name}
             return {"canceled": True, "path": None}
+        except HTTPException as he:
+            return {"canceled": True, "path": None, "error": str(he.detail)}
         except Exception as e:
-            return {"canceled": True, "error": str(e)}
+            return {"canceled": True, "path": None, "error": str(e)}
 
     @app.get("/api/projects")
     async def get_projects() -> dict[str, Any]:
         """Return list of registered/recent projects with active status and git info."""
         active_ws = state_store["ws_root"]
+        active_key = os.path.normcase(str(Path(active_ws).resolve()))
         projects = []
         for p in state_store["recent_workspaces"]:
             p_path = Path(p)
-            git_info = _get_git_info(p) if p_path.exists() and p_path.is_dir() else {"is_git": False, "branch": "local"}
+            exists = p_path.exists() and p_path.is_dir()
+            git_info = _get_git_info(p) if exists else {"is_git": False, "branch": "local"}
             projects.append({
                 "name": p_path.name,
                 "path": str(p),
-                "is_active": str(p) == active_ws,
+                "is_active": os.path.normcase(str(p_path.resolve())) == active_key,
                 "git_branch": git_info.get("branch", "local"),
-                "exists": p_path.exists() and p_path.is_dir(),
+                "exists": exists,
             })
         return {
             "projects": projects,
@@ -497,77 +832,120 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "active_workspace": active_ws,
         }
 
+    def _validate_workspace_target(target: Path, raw_input: str) -> None:
+        if not target.exists() or not target.is_dir():
+            raise HTTPException(status_code=400, detail=f"Directory '{raw_input}' does not exist or is inaccessible.")
+        if target == target.parent:
+            raise HTTPException(status_code=400, detail="Cannot open filesystem root as a TORQ workspace.")
+        if is_secret_path(target) or is_symlink_or_junction(target):
+            raise HTTPException(status_code=403, detail=f"Workspace target '{raw_input}' violates security policy.")
+
+    def _activate_workspace(target: Path, *, register_recent: bool = True) -> dict[str, Any]:
+        """Atomically switch active workspace, watcher, persisted projects, and SQLite sessions."""
+        if state_store.get("active_run_id"):
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot switch workspace while an agent task is actively running. Pause or stop it first.",
+            )
+
+        _validate_workspace_target(target, str(target))
+        target_str = str(target.resolve())
+
+        for sid in list(sessions_store):
+            _persist_session(sid)
+
+        state_store["ws_root"] = target_str
+        state_store["last_paused_run_id"] = None
+
+        if register_recent:
+            target_key = os.path.normcase(target_str)
+            cleaned = [p for p in state_store["recent_workspaces"] if os.path.normcase(str(Path(p).resolve())) != target_key]
+            cleaned.insert(0, target_str)
+            state_store["recent_workspaces"] = cleaned[:15]
+            _save_persisted_projects(state_store["recent_workspaces"], projects_file=resolved_projects_file, workspace_root=target_str)
+
+        WorkspaceWatcher.get_instance().switch_workspace(target_str)
+        _on_fs_change({"event": "workspace_switched", "workspace_root": target_str})
+
+        sessions_store.clear()
+        sessions_store.update(_load_sessions_for_ws(target_str))
+
+        return {
+            "workspace_root": target_str,
+            "workspace_name": Path(target_str).name,
+            "git": _get_git_info(target_str),
+        }
+
     @app.post("/api/projects/add")
     async def add_project(req: ProjectAddRequest) -> dict[str, Any]:
-        """Add a project folder and switch to it."""
+        """Add an existing project folder and switch to it cleanly."""
         target = Path(req.path).resolve()
-        if not target.exists() or not target.is_dir():
-            raise HTTPException(status_code=400, detail=f"Directory '{req.path}' does not exist.")
-
-        target_str = str(target)
-        if target_str not in state_store["recent_workspaces"]:
-            state_store["recent_workspaces"].insert(0, target_str)
-        else:
-            state_store["recent_workspaces"].remove(target_str)
-            state_store["recent_workspaces"].insert(0, target_str)
-
-        _save_persisted_projects(state_store["recent_workspaces"])
-        state_store["ws_root"] = target_str
+        info = _activate_workspace(target, register_recent=True)
         return {
             "status": "added",
-            "active_project": target.name,
-            "active_workspace": target_str,
-            "git": _get_git_info(target_str),
+            "active_project": info["workspace_name"],
+            "active_workspace": info["workspace_root"],
+            "git": info["git"],
         }
 
     @app.post("/api/projects/create")
     async def create_project_endpoint(req: ProjectCreateRequest) -> dict[str, Any]:
         """Create a new project directory under parent_dir and register as active workspace."""
         parent = Path(req.parent_dir).resolve()
-        if not parent.exists() or not parent.is_dir():
-            raise HTTPException(status_code=400, detail=f"Parent directory '{req.parent_dir}' does not exist.")
+        _validate_workspace_target(parent, req.parent_dir)
 
         clean_name = req.project_name.strip()
-        if not clean_name or any(c in clean_name for c in '<>:"/\\|?*') or '..' in clean_name:
+        if (
+            not clean_name
+            or clean_name in (".", "..")
+            or any(c in clean_name for c in '<>:"/\\|?*')
+            or ".." in clean_name
+        ):
             raise HTTPException(status_code=400, detail="Invalid project name. Avoid special characters and path traversal.")
 
         target = (parent / clean_name).resolve()
+        if is_secret_path(target) or clean_name.lower() in {".torq", ".git", ".venv", ".ssh"}:
+            raise HTTPException(status_code=403, detail=f"Project name '{clean_name}' is reserved or restricted.")
+
+        if target.exists():
+            raise HTTPException(
+                status_code=409,
+                detail=f"Directory '{target}' already exists. Choose another name or open it directly.",
+            )
+
+        if state_store.get("active_run_id") and req.set_active:
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot activate new project while an agent task is actively running.",
+            )
+
         try:
-            target.mkdir(parents=True, exist_ok=True)
+            target.mkdir(parents=False, exist_ok=False)
             readme = target / "README.md"
-            if not readme.exists():
-                readme.write_text(f"# {clean_name}\n\nProject initialized with TORQ CODE.\n", encoding="utf-8")
+            readme.write_text(f"# {clean_name}\n\nProject initialized with TORQ CODE.\n", encoding="utf-8")
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to create directory: {e}")
 
         target_str = str(target)
-        if target_str not in state_store["recent_workspaces"]:
-            state_store["recent_workspaces"].insert(0, target_str)
-        else:
-            state_store["recent_workspaces"].remove(target_str)
-            state_store["recent_workspaces"].insert(0, target_str)
-
-        _save_persisted_projects(state_store["recent_workspaces"])
-
         if req.set_active:
-            state_store["ws_root"] = target_str
-            WorkspaceWatcher.get_instance().switch_workspace(target_str)
-            _on_fs_change({"event": "workspace_switched", "workspace_root": target_str})
-            sessions_store.clear()
-            sessions_store["session-1"] = {
-                "id": "session-1",
-                "name": "Session 1",
-                "mode": ExecutionMode.AGENT.value,
-                "working_memory": None,
-                "history": [],
-            }
+            info = _activate_workspace(target, register_recent=True)
+            git_branch = info["git"]["branch"]
+        else:
+            target_key = os.path.normcase(target_str)
+            cleaned = [p for p in state_store["recent_workspaces"] if os.path.normcase(str(Path(p).resolve())) != target_key]
+            cleaned.insert(0, target_str)
+            state_store["recent_workspaces"] = cleaned[:15]
+            _save_persisted_projects(state_store["recent_workspaces"], projects_file=resolved_projects_file, workspace_root=state_store["ws_root"])
+            git_branch = _get_git_info(target_str)["branch"]
 
         return {
             "status": "created",
             "project": {
                 "name": target.name,
                 "path": target_str,
-                "git_branch": _get_git_info(target_str)["branch"],
+                "git_branch": git_branch,
                 "is_active": req.set_active,
             },
             "active_workspace": state_store["ws_root"],
@@ -576,14 +954,25 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.delete("/api/projects")
     async def remove_project(req: ProjectRemoveRequest) -> dict[str, Any]:
         """Remove a project from recent list without deleting any files on disk."""
-        target_str = str(Path(req.path).resolve())
-        if target_str in state_store["recent_workspaces"]:
+        target_key = os.path.normcase(str(Path(req.path).resolve()))
+        matched_idx = next(
+            (i for i, p in enumerate(state_store["recent_workspaces"]) if os.path.normcase(str(Path(p).resolve())) == target_key),
+            None,
+        )
+        if matched_idx is not None:
             if len(state_store["recent_workspaces"]) > 1:
-                state_store["recent_workspaces"].remove(target_str)
-                if state_store["ws_root"] == target_str:
-                    state_store["ws_root"] = state_store["recent_workspaces"][0]
-                _save_persisted_projects(state_store["recent_workspaces"])
-                return {"status": "removed", "active_workspace": state_store["ws_root"]}
+                removed_path = state_store["recent_workspaces"].pop(matched_idx)
+                active_key = os.path.normcase(str(Path(state_store["ws_root"]).resolve()))
+                if active_key == target_key:
+                    next_target = Path(state_store["recent_workspaces"][0])
+                    if next_target.exists() and next_target.is_dir():
+                        _activate_workspace(next_target, register_recent=False)
+                _save_persisted_projects(state_store["recent_workspaces"], projects_file=resolved_projects_file, workspace_root=state_store["ws_root"])
+                return {
+                    "status": "removed",
+                    "removed_path": removed_path,
+                    "active_workspace": state_store["ws_root"],
+                }
             else:
                 return {"status": "ignored", "message": "Cannot remove the only registered project."}
         raise HTTPException(status_code=404, detail="Project not in recent list.")
@@ -647,6 +1036,10 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         try:
             ws_root = state_store["ws_root"]
             files = get_workspace_tree(ws_root, max_depth=4, max_entries=200)
+            truncated = False
+            if files and files[-1] == "... [truncated]":
+                truncated = True
+                files = files[:-1]
 
             # Check for active or paused snapshot changes
             active_run = state_store.get("active_run_id") or state_store.get("last_paused_run_id")
@@ -656,12 +1049,42 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
 
             return {
                 "files": files,
+                "truncated": truncated,
                 "workspace_root": ws_root,
+                "workspace_name": Path(ws_root).name,
                 "active_run_id": active_run,
                 "pending_changes": pending_changes,
             }
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/api/workspace/children")
+    async def get_workspace_directory_children(
+        path: str = Query(..., description="Relative directory path inside workspace"),
+    ) -> dict[str, Any]:
+        """Lazy-load nested files/folders inside a specific workspace subdirectory."""
+        try:
+            ws_root = state_store["ws_root"]
+            clean_dir = path.strip().replace("\\", "/").strip("/")
+            target = validate_workspace_access(ws_root, clean_dir)
+            if not target.exists() or not target.is_dir():
+                raise HTTPException(status_code=404, detail=f"Directory '{path}' not found.")
+            raw_entries = get_workspace_tree(str(target), max_depth=2, max_entries=200)
+            truncated = False
+            if raw_entries and raw_entries[-1] == "... [truncated]":
+                truncated = True
+                raw_entries = raw_entries[:-1]
+            prefixed = [f"{clean_dir}/{entry}" for entry in raw_entries]
+            return {
+                "path": clean_dir,
+                "entries": prefixed,
+                "truncated": truncated,
+                "workspace_root": ws_root,
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     @app.get("/api/workspace/stream")
     async def stream_workspace_events():
@@ -695,53 +1118,29 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     @app.post("/api/workspace/switch")
     async def switch_workspace(req: WorkspaceSwitchRequest) -> dict[str, Any]:
         """Switch active workspace directory."""
-        target = Path(req.path).resolve()
-        if not target.exists() or not target.is_dir():
-            raise HTTPException(status_code=400, detail=f"Directory '{req.path}' does not exist.")
-        
-        state_store["ws_root"] = str(target)
-        WorkspaceWatcher.get_instance().switch_workspace(str(target))
-        _on_fs_change({"event": "workspace_switched", "workspace_root": str(target)})
-        if str(target) not in state_store["recent_workspaces"]:
-            state_store["recent_workspaces"].insert(0, str(target))
-            state_store["recent_workspaces"] = state_store["recent_workspaces"][:10]
-        else:
-            state_store["recent_workspaces"].remove(str(target))
-            state_store["recent_workspaces"].insert(0, str(target))
-        _save_persisted_projects(state_store["recent_workspaces"])
-
-        # Reset session store for new workspace
-        sessions_store.clear()
-        sessions_store["session-1"] = {
-            "id": "session-1",
-            "name": "Session 1",
-            "mode": ExecutionMode.AGENT.value,
-            "working_memory": None,
-            "history": [],
-        }
-
+        raw_clean = (req.path or "").strip()
+        if not raw_clean:
+            raise HTTPException(status_code=400, detail="Workspace path is required.")
+        target = Path(raw_clean).resolve()
+        info = _activate_workspace(target, register_recent=True)
         return {
             "status": "switched",
-            "workspace_root": state_store["ws_root"],
-            "workspace_name": target.name,
-            "git": _get_git_info(state_store["ws_root"]),
+            "workspace_root": info["workspace_root"],
+            "workspace_name": info["workspace_name"],
+            "git": info["git"],
         }
 
     @app.post("/api/branch/switch")
     async def switch_branch(req: BranchSwitchRequest) -> dict[str, Any]:
         """Switch Git branch in active workspace."""
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        try:
-            out = subprocess.check_output(
-                ["git", "checkout", req.branch],
-                cwd=state_store["ws_root"],
-                text=True,
-                stderr=subprocess.STDOUT,
-                creationflags=flags,
-            )
-            return {"status": "success", "branch": req.branch, "output": out.strip()}
-        except subprocess.CalledProcessError as e:
-            raise HTTPException(status_code=400, detail=f"Git checkout failed: {e.output.strip()}")
+        res = run_command_safe(
+            ["git", "checkout", req.branch],
+            cwd=state_store["ws_root"],
+            timeout=10.0,
+        )
+        if res.returncode == 0:
+            return {"status": "success", "branch": req.branch, "output": res.stdout.strip()}
+        raise HTTPException(status_code=400, detail=f"Git checkout failed: {res.stderr.strip() or res.stdout.strip()}")
 
     @app.get("/api/models")
     async def get_models() -> dict[str, Any]:
@@ -818,13 +1217,16 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def create_file_endpoint(req: FileCreateRequest) -> dict[str, Any]:
         """Create a new file in workspace."""
         try:
-            target = resolve_safe_path(state_store["ws_root"], req.path)
+            target = validate_workspace_write_access(state_store["ws_root"], req.path)
             if target.exists():
                 raise HTTPException(status_code=400, detail=f"File '{req.path}' already exists.")
             target.parent.mkdir(parents=True, exist_ok=True)
+            target = validate_workspace_write_access(state_store["ws_root"], req.path)
             target.write_text(req.content, encoding="utf-8")
             _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "created", "path": req.path}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -832,7 +1234,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def create_directory_endpoint(req: DirectoryCreateRequest) -> dict[str, Any]:
         """Create a new directory in workspace."""
         try:
-            target = resolve_safe_path(state_store["ws_root"], req.path)
+            target = validate_workspace_write_access(state_store["ws_root"], req.path)
             target.mkdir(parents=True, exist_ok=True)
             _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "created", "path": req.path}
@@ -843,8 +1245,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def rename_file_endpoint(req: FileRenameRequest) -> dict[str, Any]:
         """Rename or move a file or directory within workspace."""
         try:
-            src = validate_workspace_access(state_store["ws_root"], req.source)
-            dst = resolve_safe_path(state_store["ws_root"], req.target)
+            src = validate_workspace_write_access(state_store["ws_root"], req.source)
+            dst = validate_workspace_write_access(state_store["ws_root"], req.target)
             if not src.exists():
                 raise HTTPException(status_code=404, detail=f"Source '{req.source}' not found.")
             if dst.exists():
@@ -853,6 +1255,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             src.rename(dst)
             _on_fs_change({"event": "fs_changed", "source": req.source, "target": req.target})
             return {"status": "renamed", "source": req.source, "target": req.target}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -861,11 +1265,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         """Delete a file or directory safely in workspace."""
         if not path or path in (".", "/", "\\"):
             raise HTTPException(status_code=400, detail="Cannot delete workspace root.")
-        
+
         # Protect metadata and environment directories
         norm = path.strip().replace("\\", "/").strip("/")
-        parts = norm.split("/")
-        if any(p in {".torq", ".git", ".venv", ".env"} for p in parts):
+        parts = [p.lower() for p in norm.split("/") if p]
+        if any(p in {".torq", ".git", ".venv", ".env"} or p.startswith(".env.") for p in parts):
             raise HTTPException(status_code=400, detail=f"Cannot delete protected path '{path}'.")
 
         try:
@@ -879,7 +1283,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 except Exception:
                     pass
 
-            target = validate_workspace_access(state_store["ws_root"], path)
+            target = validate_workspace_write_access(state_store["ws_root"], path)
             if not target.exists():
                 raise HTTPException(status_code=404, detail="Path not found.")
             if target.is_dir():
@@ -892,6 +1296,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     target.unlink()
             _on_fs_change({"event": "fs_changed", "path": path})
             return {"status": "deleted", "path": path}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -899,7 +1305,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def save_file_endpoint(req: FileSaveRequest) -> dict[str, Any]:
         """Save updated file content."""
         try:
-            target = validate_workspace_access(state_store["ws_root"], req.path)
+            target = validate_workspace_write_access(state_store["ws_root"], req.path)
             target.write_text(req.content, encoding="utf-8")
             _on_fs_change({"event": "fs_changed", "path": req.path})
             return {"status": "saved", "path": req.path}
@@ -984,7 +1390,11 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 "mode": req.mode.value,
                 "working_memory": None,
                 "history": [],
+                "task_history": [],
+                "last_run_id": None,
+                "checkpoint_id": None,
             }
+            _persist_session(req.session_id)
         return {"status": "created", "session": sessions_store[req.session_id]}
 
     @app.delete("/api/sessions/{session_id}")
@@ -992,10 +1402,14 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
         """Delete or reset a chat session."""
         if session_id in sessions_store and len(sessions_store) > 1:
             del sessions_store[session_id]
+            session_store.delete_session(state_store["ws_root"], session_id)
             return {"status": "deleted", "session_id": session_id}
         elif session_id in sessions_store:
             sessions_store[session_id]["working_memory"] = None
             sessions_store[session_id]["history"] = []
+            sessions_store[session_id]["last_run_id"] = None
+            sessions_store[session_id]["checkpoint_id"] = None
+            _persist_session(session_id)
             return {"status": "reset", "session_id": session_id}
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -1030,7 +1444,10 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 "working_memory": None,
                 "history": [],
                 "task_history": [],
+                "last_run_id": None,
+                "checkpoint_id": None,
             }
+            _persist_session(req.session_id)
 
         session = sessions_store[req.session_id]
         session["mode"] = req.mode.value
@@ -1142,6 +1559,7 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     },
                 }
                 session["history"].append({"user": req.task, "agent": empty_resp})
+                _persist_session(req.session_id)
                 return empty_resp
             run_id = resumed_cp.run_id
 
@@ -1191,24 +1609,58 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     initial_wm = None
         elif req.mode in (ExecutionMode.AGENT, ExecutionMode.PLAN):
             # Starting a new independent Agent/Plan task: archive previous task memory into task_history
-            if session.get("working_memory"):
-                session.setdefault("task_history", []).append(session["working_memory"])
-            # Initialize fresh task-scoped memory
+            prev_wm = session.get("working_memory")
+            carried_plan = None
+            carried_steps = []
+            if prev_wm:
+                session.setdefault("task_history", []).append(prev_wm)
+                if req.mode == ExecutionMode.AGENT and prev_wm.get("approved_plan"):
+                    carried_plan = prev_wm.get("approved_plan")
+                    carried_steps = prev_wm.get("plan_steps") or []
+            # Initialize task-scoped memory while preserving approved Plan -> Agent handoff
             initial_wm = WorkingMemory(
                 task_id=f"task-{uuid.uuid4().hex[:8]}",
                 task_goal=req.task,
                 active_mode=req.mode,
+                approved_plan=carried_plan,
+                plan_steps=carried_steps,
             )
 
-        gateway = ModelGateway(task_settings)
+        # Reuse application-scoped ModelGateway so CircuitBreaker state persists across tasks
+        gateway = app.state.gateway
         registry = create_default_registry()
+
+        def _snapshot_tool_approval_policy(op: str, details: dict[str, Any]) -> bool:
+            """Permit autonomous mutations inside the isolated run snapshot while guarding protected paths.
+
+            Real host-workspace changes are never committed here; they require explicit
+            user sign-off via authenticated POST /api/runs/{run_id}/approve.
+            """
+            target = str((details or {}).get("path") or (details or {}).get("target_path") or (details or {}).get("target") or "")
+            if target:
+                norm_parts = [p.lower() for p in target.replace("\\", "/").split("/") if p]
+                if any(p in {".torq", ".git", ".venv", ".env"} or p.startswith(".env.") for p in norm_parts):
+                    return False
+                if is_secret_path(Path(target)):
+                    return False
+            if op in {
+                "create_file",
+                "write_file",
+                "edit_file",
+                "apply_patch",
+                "rename_file",
+                "create_directory",
+            }:
+                return True
+            if op in {"delete_file", "delete_directory", "delete_directory_recursive"}:
+                return bool(target and target not in (".", "/", "\\"))
+            return False
 
         controller = AgentController(
             settings=task_settings,
             gateway=gateway,
             registry=registry,
-            # Auto-approve safe mutations in Web UI; dangerous ones are bounded
-            approval_callback=lambda op, details: True,
+            approval_callback=_snapshot_tool_approval_policy,
         )
         active_runs[run_id]["controller"] = controller
 
@@ -1256,6 +1708,8 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                     active_runs[run_id]["status"] = "completed"
             if state_store.get("active_run_id") == run_id:
                 state_store["active_run_id"] = None
+            if hasattr(gateway, "release_run"):
+                gateway.release_run(run_id)
 
         # Save run state to .torq/runs/
         try:
@@ -1270,15 +1724,32 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
                 kb.sync_with_memory(state.working_memory)
                 _save_knowledge_base(kb)
 
-        # Final safety check: ensure final_report is never raw action JSON
+        # Final safety check: ensure final_report extracts real answer text only if entire report is JSON
         safe_final_report = state.final_report or "Task complete."
-        from torq_code.agent.action_protocol import _extract_json_action
-        if _extract_json_action(safe_final_report):
-            if state.changed_files:
+        from torq_code.agent.controller import _extract_pure_json_report
+        from torq_code.gateway import MessageRole
+        extracted_json = _extract_pure_json_report(safe_final_report)
+        if extracted_json:
+            extracted_text = (
+                extracted_json.get("text")
+                or extracted_json.get("summary")
+                or extracted_json.get("explanation")
+                or extracted_json.get("content")
+                or extracted_json.get("response")
+                or extracted_json.get("message")
+            )
+            if extracted_text and isinstance(extracted_text, str) and len(extracted_text.strip()) > 10:
+                safe_final_report = extracted_text.strip()
+            elif state.changed_files:
                 files_str = ", ".join(f"`{f.path}`" for f in state.changed_files)
                 safe_final_report = f"### Task Completed\n\nSuccessfully updated {files_str} with the requested changes."
             else:
-                safe_final_report = "Task complete."
+                for m in reversed(state.messages):
+                    if m.role == MessageRole.ASSISTANT and m.content and not _extract_pure_json_report(m.content):
+                        safe_final_report = m.content
+                        break
+                else:
+                    safe_final_report = "Task completed successfully."
 
         response_payload = {
             "run_id": state.run_id,
@@ -1307,6 +1778,12 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
             "files": [af.model_dump() for af in req.attached_files] if req.attached_files else [],
             "agent": response_payload,
         })
+        session["last_run_id"] = state.run_id
+        if state.phase == RunPhase.PAUSED:
+            session["checkpoint_id"] = f"chk_{state.run_id}_{state.iteration}"
+        elif state.phase == RunPhase.COMPLETED:
+            session["checkpoint_id"] = None
+        _persist_session(req.session_id)
 
         return response_payload
 
@@ -1436,9 +1913,9 @@ def create_ui_app(workspace_root: str, settings: Optional[Settings] = None) -> F
     async def open_in_ide() -> dict[str, Any]:
         """Attempt to launch current workspace in VS Code or default IDE."""
         ws_root = state_store["ws_root"]
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         try:
-            subprocess.Popen(["code", ws_root], shell=True, creationflags=flags)
+            cmd = ["cmd.exe", "/c", "code", ws_root] if sys.platform == "win32" else ["code", ws_root]
+            popen_safe(cmd, detached=True)
             return {"status": "ok", "message": f"Opened workspace in IDE: {ws_root}"}
         except Exception as e:
             logger.warning("Could not launch IDE directly: %s", e)

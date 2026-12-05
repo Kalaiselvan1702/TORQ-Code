@@ -29,7 +29,9 @@ from torq_code.workspace import (
     is_binary_file,
     is_excluded_dir,
     is_secret_path,
+    is_symlink_or_junction,
     resolve_safe_path,
+    validate_workspace_write_access,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,9 +85,12 @@ class WorkspaceSnapshotManager:
 
         snapshot_dir.mkdir(parents=True, exist_ok=True)
 
-        for root, dirs, files in os.walk(ws_root):
-            # Exclude .torq directory and other excluded directories from copying
-            dirs[:] = [d for d in dirs if not is_excluded_dir(d) and d != ".torq"]
+        for root, dirs, files in os.walk(ws_root, followlinks=False):
+            # Exclude .torq directory, excluded dirs, and symlinks/junctions from copying
+            dirs[:] = [
+                d for d in dirs
+                if not is_excluded_dir(d) and d != ".torq" and not is_symlink_or_junction(Path(root) / d)
+            ]
 
             rel_root = Path(root).relative_to(ws_root)
             dest_dir = snapshot_dir / rel_root
@@ -93,9 +98,11 @@ class WorkspaceSnapshotManager:
 
             for f in files:
                 src_file = Path(root) / f
-                if is_secret_path(src_file) or is_binary_file(src_file):
+                if is_symlink_or_junction(src_file) or is_secret_path(src_file):
                     continue
                 try:
+                    if is_binary_file(src_file) and src_file.stat().st_size > 10 * 1024 * 1024:
+                        continue
                     shutil.copy2(src_file, dest_dir / f)
                 except Exception as e:
                     logger.debug("Could not copy %s to snapshot: %s", src_file, e)
@@ -180,7 +187,7 @@ class WorkspaceSnapshotManager:
 
             for f in files:
                 orig_file = Path(root) / f
-                if is_secret_path(orig_file) or is_binary_file(orig_file):
+                if is_secret_path(orig_file):
                     continue
                 snap_file = sdir / rel_dir / f
                 rel_path = str(rel_dir / f).replace("\\", "/")
@@ -189,9 +196,12 @@ class WorkspaceSnapshotManager:
 
                 if not snap_file.exists():
                     # File was deleted in snapshot
-                    orig_content = orig_file.read_text(encoding="utf-8", errors="replace")
-                    diff_lines = [f"-{line}" for line in orig_content.splitlines()]
-                    diff = f"--- a/{rel_path}\n+++ /dev/null\n@@ -1,{len(diff_lines)} +0,0 @@\n" + "\n".join(diff_lines)
+                    if is_binary_file(orig_file):
+                        diff = f"Binary file a/{rel_path} deleted\n"
+                    else:
+                        orig_content = orig_file.read_text(encoding="utf-8", errors="replace")
+                        diff_lines = [f"-{line}" for line in orig_content.splitlines()]
+                        diff = f"--- a/{rel_path}\n+++ /dev/null\n@@ -1,{len(diff_lines)} +0,0 @@\n" + "\n".join(diff_lines)
                     changes.append({
                         "path": rel_path,
                         "change_type": "deleted",
@@ -226,11 +236,15 @@ class WorkspaceSnapshotManager:
         changes = cls.get_pending_changes(run_id, workspace_root)
         applied_files: list[str] = []
 
-        # 1. First: Apply deletions to real workspace (child files first)
+        # 1. First: Apply deletions to real workspace (child files first) with strict write boundary validation
         deleted_changes = [ch for ch in changes if ch["change_type"] == "deleted"]
         for ch in deleted_changes:
             rel_path = ch["path"]
-            dst_file = ws_root / rel_path
+            try:
+                dst_file = validate_workspace_write_access(workspace_root, rel_path)
+            except Exception as e:
+                logger.warning("Blocked unsafe snapshot delete for '%s': %s", rel_path, e)
+                continue
             if dst_file.exists() and dst_file.is_file():
                 try:
                     dst_file.unlink()
@@ -268,12 +282,19 @@ class WorkspaceSnapshotManager:
                 except Exception as e:
                     logger.warning("Could not remove deleted directory %s: %s", orig_dir, e)
 
-        # 3. Third: Apply new and modified files from snapshot
+        # 3. Third: Apply new and modified files from snapshot with strict write boundary validation
         add_mod_changes = [ch for ch in changes if ch["change_type"] in ("new", "modified")]
         for ch in add_mod_changes:
             rel_path = ch["path"]
             src_file = sdir / rel_path
-            dst_file = ws_root / rel_path
+            if is_symlink_or_junction(src_file):
+                logger.warning("Skipping symlink in snapshot during apply: %s", rel_path)
+                continue
+            try:
+                dst_file = validate_workspace_write_access(workspace_root, rel_path)
+            except Exception as e:
+                logger.warning("Blocked unsafe snapshot apply for '%s': %s", rel_path, e)
+                continue
 
             if src_file.exists() and src_file.is_file():
                 dst_file.parent.mkdir(parents=True, exist_ok=True)

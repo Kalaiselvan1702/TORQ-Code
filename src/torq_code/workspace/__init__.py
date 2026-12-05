@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import logging
+import stat
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from torq_code.errors import (
@@ -26,6 +27,14 @@ SECRET_PATTERNS: set[str] = {
     ".env.production",
     ".env.staging",
     ".env.test",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    ".htpasswd",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
 }
 
 SECRET_EXTENSIONS: set[str] = {
@@ -43,7 +52,7 @@ EXCLUDED_DIRS: set[str] = {
     ".git", ".venv", "venv", "ENV", "env",
     "node_modules", "__pycache__", ".mypy_cache",
     ".pytest_cache", ".ruff_cache", ".tox",
-    "dist", "build", ".eggs", "htmlcov",
+    ".eggs", "htmlcov",
     ".next", ".nuxt", ".output", ".torq",
 }
 
@@ -133,28 +142,49 @@ def canonicalize_workspace_path(workspace_root: str, path_input: str) -> str:
     return clean_norm
 
 
+def is_symlink_or_junction(path: Path) -> bool:
+    """Detect POSIX symlinks as well as Windows NTFS junctions and reparse points."""
+    try:
+        if path.is_symlink():
+            return True
+        st = os.lstat(path)
+        file_attrs = getattr(st, "st_file_attributes", 0)
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if file_attrs & reparse_flag:
+            return True
+    except OSError:
+        return False
+    return False
+
+
 def resolve_safe_path(workspace_root: str, relative_path: str) -> Path:
     """Resolve a relative or absolute path safely within the workspace.
 
-    Args:
-        workspace_root: Canonical absolute path to workspace root.
-        relative_path: Path relative or absolute to workspace root.
-
-    Returns:
-        Resolved absolute path guaranteed to be within workspace.
+    Blocks directory traversal, Windows drive/UNC/ADS escapes, and symlinks or
+    Windows junctions inside workspace path segments.
 
     Raises:
-        PathTraversalError: If the path would escape the workspace.
+        PathTraversalError: If the path would escape the workspace or traverses links.
     """
+    if "\x00" in (relative_path or ""):
+        raise PathTraversalError("Path contains null byte. Traversal blocked.")
+
     root = Path(workspace_root).resolve()
     canonical_rel = canonicalize_workspace_path(workspace_root, relative_path)
 
     if canonical_rel == ".":
         return root
 
-    # Strict traversal check on canonical segments
-    parts = canonical_rel.split("/")
+    # Block unresolved Windows drive specs, UNC prefixes, or NTFS alternate data streams
+    if canonical_rel.startswith("/") or PureWindowsPath(canonical_rel).drive or ":" in canonical_rel:
+        raise PathTraversalError(
+            f"Path '{relative_path}' resolves outside workspace boundary. Traversal blocked."
+        )
+
+    # Strict traversal and symlink/junction check on canonical segments
+    parts = [p for p in canonical_rel.split("/") if p]
     depth = 0
+    current = root
     for part in parts:
         if part == "..":
             depth -= 1
@@ -162,8 +192,14 @@ def resolve_safe_path(workspace_root: str, relative_path: str) -> Path:
                 raise PathTraversalError(
                     f"Path '{relative_path}' resolves outside workspace boundary. Traversal blocked."
                 )
-        elif part and part != ".":
+            current = current.parent
+        elif part != ".":
             depth += 1
+            current = current / part
+            if os.path.lexists(current) and is_symlink_or_junction(current):
+                raise PathTraversalError(
+                    f"Path '{relative_path}' traverses symlink or junction '{part}'. Access blocked."
+                )
 
     target = (root / canonical_rel).resolve()
 
@@ -179,11 +215,11 @@ def resolve_safe_path(workspace_root: str, relative_path: str) -> Path:
 
 
 def is_secret_path(path: Path) -> bool:
-    """Check if a path refers to a secret/sensitive file."""
+    """Check if a path refers to a secret/sensitive file or directory."""
     name_lower = path.name.lower()
 
-    # Check exact filename matches
-    if name_lower in SECRET_PATTERNS:
+    # Check exact filename matches and .env.* variants
+    if name_lower in SECRET_PATTERNS or name_lower.startswith(".env."):
         return True
 
     # Check extensions
@@ -191,9 +227,10 @@ def is_secret_path(path: Path) -> bool:
         if name_lower.endswith(ext):
             return True
 
-    # Check if any parent directory is a secret directory
-    for parent in path.parts:
-        if parent.lower() in SECRET_DIRECTORIES:
+    # Check if any parent or path segment is a secret directory or exact secret filename
+    for part in path.parts:
+        part_lower = part.lower()
+        if part_lower in SECRET_DIRECTORIES or part_lower in SECRET_PATTERNS or part_lower.startswith(".env."):
             return True
 
     # Check for common credential file patterns
@@ -269,6 +306,42 @@ def validate_workspace_access(
     return resolved
 
 
+def validate_workspace_write_access(
+    workspace_root: str,
+    relative_path: str,
+    *,
+    allow_protected_metadata: bool = False,
+) -> Path:
+    """Authoritative write-boundary validation for all mutation tools.
+
+    Enforces workspace containment, symlink/junction denial, secret write
+    prohibition, and protection of internal `.torq`/`.git`/`.venv` metadata.
+    """
+    canonical_rel = canonicalize_workspace_path(workspace_root, relative_path)
+    resolved = resolve_safe_path(workspace_root, relative_path)
+
+    # Check both resolved path and relative segments for secrets
+    if is_secret_path(resolved) or is_secret_path(Path(canonical_rel)):
+        raise SecretAccessError(
+            f"Write to '{relative_path}' blocked: target matches protected secret or credential policy."
+        )
+
+    if not allow_protected_metadata:
+        protected = {".torq", ".git", ".venv", ".torq_meta"}
+        rel_parts = [p.lower() for p in Path(canonical_rel).parts]
+        if any(p in protected for p in rel_parts):
+            raise WorkspaceError(
+                f"Write to protected metadata path '{relative_path}' is blocked."
+            )
+
+    if os.path.lexists(resolved) and is_symlink_or_junction(resolved):
+        raise PathTraversalError(
+            f"Target '{relative_path}' is a symlink or junction. Modification blocked."
+        )
+
+    return resolved
+
+
 def get_workspace_tree(
     workspace_root: str,
     *,
@@ -277,7 +350,7 @@ def get_workspace_tree(
 ) -> list[str]:
     """Get a filtered directory tree of the workspace.
 
-    Excludes secret directories, binary caches, and other
+    Excludes secret directories, binary caches, symlinks/junctions, and other
     uninteresting directories. Returns relative paths.
     """
     root = Path(workspace_root).resolve()
@@ -296,6 +369,9 @@ def get_workspace_tree(
             if len(entries) >= max_entries:
                 entries.append("... [truncated]")
                 return
+
+            if is_symlink_or_junction(item):
+                continue
 
             name = item.name
 

@@ -68,7 +68,7 @@ def classify_error(error: Exception) -> ClassifiedError:
                 action=ErrorAction.RETRY,
                 error=error,
                 reason=f"Rate limit on {error.provider}: retry after {error.retry_after_seconds}s",
-                max_retries=1,
+                max_retries=3,
             )
         return ClassifiedError(
             action=ErrorAction.FAILOVER,

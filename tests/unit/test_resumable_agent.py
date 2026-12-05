@@ -265,7 +265,7 @@ def test_checkpoint_atomic_save_load_and_delete(tmp_path: Path):
 
 def test_ui_snapshot_approval_and_discard_endpoints(tmp_path: Path):
     app = create_ui_app(workspace_root=str(tmp_path), settings=Settings())
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     run_id = "run-api-test-99"
     snap_dir = WorkspaceSnapshotManager.create_snapshot(run_id, str(tmp_path))

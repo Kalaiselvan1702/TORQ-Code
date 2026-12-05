@@ -3,7 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="torq-api-token" content="__TORQ_API_TOKEN__">
   <title>TORQ CODE — Autonomous Local Coding Agent</title>
+  <script>
+    (function () {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = function (input, init) {
+        const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+        const tokenMeta = document.querySelector('meta[name="torq-api-token"]');
+        const token = tokenMeta ? tokenMeta.getAttribute('content') : '';
+        const isApiCall = urlStr.startsWith('/api/') || urlStr.includes('://127.0.0.1') || urlStr.includes('://localhost');
+        const placeholderToken = '__TORQ_' + 'API_TOKEN__';
+        if (isApiCall && token && token !== placeholderToken) {
+          const opts = Object.assign({}, init || {});
+          const headers = new Headers(opts.headers || (input instanceof Request ? input.headers : undefined));
+          if (!headers.has('X-TORQ-Token')) {
+            headers.set('X-TORQ-Token', token);
+          }
+          opts.headers = headers;
+          return originalFetch(input, opts);
+        }
+        return originalFetch(input, init);
+      };
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
@@ -240,6 +263,7 @@
         scroll-behavior: auto !important;
       }
       #torq-processing-canvas { display: none !important; }
+      #torq-processing-logo-svg { display: none !important; }
       #torq-processing-static { display: flex !important; }
     }
   </style>
@@ -253,9 +277,10 @@
       <!-- Minimal Geometric TORQ Monogram -->
       <div onclick="startNewSession()" class="flex items-center space-x-2 cursor-pointer hover:opacity-90 transition select-none" title="TORQ CODE Home">
         <div class="w-6 h-6 rounded-md bg-gradient-to-br from-slate-900 to-slate-800 border border-white/10 flex items-center justify-center text-accent-steel shadow-sm">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M12 6V18M6 9.5L18 14.5" stroke="#F4F4F5" stroke-width="2" stroke-linecap="round"/>
+          <svg width="16" height="16" viewBox="0 0 48 48" fill="none" aria-label="TORQ logo">
+            <path d="M24 6L38 14V34L24 42L10 34V14L24 6Z" stroke="#38BDF8" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M16 18H32M24 18V34" stroke="#F4F4F5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="32" cy="18" r="2.8" fill="#38BDF8"/>
           </svg>
         </div>
         <span class="font-semibold text-text-primary tracking-tight text-[13px]">
@@ -442,9 +467,24 @@
         <!-- In-Progress Processing Indicator (Cardless, Transparent Background Directly on Workspace Canvas) -->
         <div id="in-progress-card" class="hidden max-w-[1180px] mx-auto w-full py-4 flex flex-col items-center justify-center text-center select-none transition-all duration-300">
           
-          <!-- Canvas Container (192x192 working area, brandmark ~84px, organic circular particle cloud, zero boundary clipping) -->
+          <!-- Canvas + Precision SVG Brandmark Container (192x192 working area, brandmark ~84px, circular white particle halo, zero boundary clipping) -->
           <div class="relative w-48 h-48 flex items-center justify-center -my-2">
-            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block"></canvas>
+            <!-- Subtle non-blurring glow behind solid vector brandmark -->
+            <div id="torq-processing-glow" class="pointer-events-none absolute w-28 h-28 rounded-full opacity-40" style="background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(56, 189, 248, 0.04) 48%, transparent 72%);"></div>
+            <canvas id="torq-processing-canvas" width="192" height="192" class="w-48 h-48 block relative z-10"></canvas>
+            <!-- High-DPI Crisp SVG Vector Brandmark (aligned 1:1 with canvas scale s = 84/36) -->
+            <svg id="torq-processing-logo-svg" width="112" height="112" viewBox="0 0 48 48" fill="none" shape-rendering="geometricPrecision" class="pointer-events-none absolute inset-0 m-auto z-20">
+              <defs>
+                <linearGradient id="torqProcessingHexGrad" x1="10" y1="6" x2="38" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#38BDF8"/>
+                  <stop offset="1" stop-color="#9BB8D5"/>
+                </linearGradient>
+              </defs>
+              <polygon points="24,6 38,14 38,34 24,42 10,34 10,14" stroke="url(#torqProcessingHexGrad)" stroke-width="1.05" stroke-linejoin="round" fill="none"/>
+              <line x1="16" y1="18" x2="32" y2="18" stroke="#F4F4F5" stroke-width="1.2" stroke-linecap="round"/>
+              <line x1="24" y1="18" x2="24" y2="34" stroke="#F4F4F5" stroke-width="1.2" stroke-linecap="round"/>
+              <circle cx="32" cy="18" r="2.4" fill="#38BDF8"/>
+            </svg>
             <!-- Static vector fallback for prefers-reduced-motion -->
             <div id="torq-processing-static" class="hidden w-48 h-48 items-center justify-center">
               <svg width="84" height="84" viewBox="0 0 48 48" fill="none">
@@ -525,9 +565,9 @@
                   <i class="fa-solid fa-chevron-down text-[8px] ml-0.5 text-text-muted"></i>
                 </div>
 
-                <button id="offline-pill-btn" onclick="openOfflineConfirmPopover(event)" title="Offline inference mode (Ollama local)" class="flex items-center space-x-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-sans text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition select-none cursor-pointer">
-                  <span id="offline-indicator-dot" class="w-1.5 h-1.5 rounded-full bg-slate-600 transition-colors"></span>
-                  <span id="offline-pill-text">Offline</span>
+                <button id="offline-pill-btn" onclick="openOfflineConfirmPopover(event)" title="Inference Mode · Click to configure offline local mode" class="flex items-center space-x-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-sans text-text-muted hover:text-text-primary hover:bg-white/[0.04] transition select-none cursor-pointer">
+                  <span id="offline-indicator-dot" class="w-1.5 h-1.5 rounded-full bg-accent-sky shadow-[0_0_6px_rgba(56,189,248,0.4)] transition-colors"></span>
+                  <span id="offline-pill-text">Cloud Active</span>
                 </button>
               </div>
 
@@ -650,7 +690,7 @@
 
       <!-- Action Buttons: Native Open Folder & Create Project -->
       <div class="space-y-2">
-        <button id="btn-native-pick" onclick="pickFolderNative()" class="w-full py-2.5 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] text-white flex items-center justify-center space-x-2 text-xs font-medium border border-white/10 transition shadow-sm">
+        <button id="btn-native-pick" onclick="pickFolderNative()" class="w-full py-2.5 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] text-white flex items-center justify-center space-x-2 text-xs font-medium border border-white/10 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
           <i class="fa-regular fa-folder-open text-accent-steel"></i>
           <span>Open Folder (Native Windows Picker)</span>
         </button>
@@ -661,6 +701,8 @@
         </button>
       </div>
 
+      <div id="workspace-modal-error" class="hidden p-2.5 rounded-xl bg-accent-rose/10 border border-accent-rose/25 text-accent-rose text-[11px] leading-snug"></div>
+
       <div class="flex items-center space-x-2 my-1">
         <div class="h-[1px] flex-1 bg-white/[0.06]"></div>
         <span class="text-[10px] text-text-muted font-mono uppercase">or manual path</span>
@@ -670,8 +712,8 @@
       <!-- Manual Absolute Path Input -->
       <div class="space-y-1.5 text-xs">
         <div class="flex space-x-2">
-          <input id="workspace-path-input" type="text" placeholder="e.g. E:\Aiver\Projects\MyApp" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
-          <button onclick="submitWorkspaceSwitch()" class="px-4 py-2 rounded-xl bg-white text-black font-semibold hover:bg-slate-200 transition text-xs">Switch</button>
+          <input id="workspace-path-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitWorkspaceSwitch();}" placeholder="e.g. E:\Aiver\Projects\MyApp" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+          <button id="btn-workspace-switch" onclick="submitWorkspaceSwitch()" class="px-4 py-2 rounded-xl bg-white text-black font-semibold hover:bg-slate-200 transition text-xs disabled:opacity-50 disabled:cursor-not-allowed">Switch</button>
         </div>
       </div>
 
@@ -702,24 +744,26 @@
           <label class="text-text-muted block mb-1">Parent Directory:</label>
           <div class="flex space-x-2">
             <input id="new-proj-parent-input" oninput="updateProjectPreview()" type="text" placeholder="E:\Aiver\Projects" class="flex-1 bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
-            <button onclick="pickParentDirNative()" class="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary hover:text-white text-xs transition">Browse...</button>
+            <button id="btn-pick-parent-dir" onclick="pickParentDirNative()" class="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary hover:text-white text-xs transition disabled:opacity-50 disabled:cursor-not-allowed">Browse...</button>
           </div>
         </div>
 
         <div>
           <label class="text-text-muted block mb-1">Project Name:</label>
-          <input id="new-proj-name-input" oninput="updateProjectPreview()" type="text" placeholder="e.g. Inventory Management System" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+          <input id="new-proj-name-input" oninput="updateProjectPreview()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitCreateProject();}" type="text" placeholder="e.g. Inventory Management System" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
         </div>
 
         <div class="p-2.5 bg-canvas/70 rounded-xl border border-white/[0.05] space-y-1">
           <span class="text-[10px] text-text-muted uppercase tracking-wider block">Target Location:</span>
           <div id="new-proj-preview-dir" class="font-mono text-accent-steel text-[11px] truncate select-all">—</div>
         </div>
+
+        <div id="create-project-error" class="hidden p-2.5 rounded-xl bg-accent-rose/10 border border-accent-rose/25 text-accent-rose text-[11px] leading-snug"></div>
       </div>
 
       <div class="flex justify-end space-x-2 pt-1">
         <button onclick="$('create-project-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
-        <button onclick="submitCreateProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Create & Open Project</button>
+        <button id="btn-submit-create-project" onclick="submitCreateProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition disabled:opacity-50 disabled:cursor-not-allowed">Create & Open Project</button>
       </div>
     </div>
   </div>
@@ -907,13 +951,27 @@
         </span>
         <button onclick="$('add-project-modal').classList.add('hidden')" class="text-text-muted hover:text-white p-1">✕</button>
       </div>
-      <div class="space-y-2 text-xs">
-        <label class="text-text-muted block">Project Directory Path (Absolute or Relative):</label>
-        <input id="add-project-path-input" type="text" placeholder="e.g. E:\Aiver\TORQ\test_workspace" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+      <div class="space-y-3 text-xs">
+        <button type="button" id="btn-add-project-browse" onclick="pickAddProjectDirNative()" class="w-full py-2.5 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] text-white flex items-center justify-center space-x-2 text-xs font-medium border border-white/10 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+          <i class="fa-regular fa-folder-open text-accent-steel"></i>
+          <span>Browse with File Explorer</span>
+        </button>
+
+        <div class="flex items-center space-x-2">
+          <div class="h-[1px] flex-1 bg-white/[0.06]"></div>
+          <span class="text-[10px] text-text-muted font-mono uppercase">or manual path</span>
+          <div class="h-[1px] flex-1 bg-white/[0.06]"></div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="text-text-muted block">Project Directory Path (Absolute or Relative):</label>
+          <input id="add-project-path-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitAddProject();}" placeholder="e.g. E:\Aiver\TORQ\test_workspace" class="w-full bg-canvas border border-white/10 rounded-xl px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-steel font-mono">
+          <div id="add-project-error" class="hidden p-2 rounded-lg bg-accent-rose/10 border border-accent-rose/25 text-accent-rose text-[11px] leading-snug"></div>
+        </div>
       </div>
       <div class="flex justify-end space-x-2 pt-1">
         <button onclick="$('add-project-modal').classList.add('hidden')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-text-secondary text-xs transition">Cancel</button>
-        <button onclick="submitAddProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Open Project</button>
+        <button id="btn-submit-add-project" onclick="submitAddProject()" class="px-4 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-slate-200 transition disabled:opacity-50 disabled:cursor-not-allowed">Open Project</button>
       </div>
     </div>
   </div>
@@ -939,22 +997,25 @@
 
   <!-- Settings & Diagnostics Modal -->
   <div id="config-modal" class="hidden fixed inset-0 modal-backdrop z-50 flex items-center justify-center p-4">
-    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+    <div class="bg-surface-card border border-white/[0.08] rounded-2xl w-full max-w-md max-h-[90vh] p-5 shadow-2xl flex flex-col space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-white/[0.06] shrink-0">
         <span class="text-sm font-semibold text-text-primary flex items-center space-x-2">
           <i class="fa-solid fa-sliders text-accent-steel"></i>
           <span>TORQ CODE Configuration & Health</span>
         </span>
         <button onclick="closeConfigModal()" class="text-text-muted hover:text-white p-1">✕</button>
       </div>
-      <div class="space-y-3 text-xs" id="config-details-content">
+      <div class="space-y-3 text-xs flex-1 min-h-0 overflow-y-auto pr-1" id="config-details-content">
         <div class="text-text-muted italic">Loading configuration...</div>
       </div>
-      <div class="flex justify-end pt-2">
+      <div class="flex justify-end pt-2 border-t border-white/[0.04] shrink-0">
         <button onclick="closeConfigModal()" class="px-4 py-1.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-slate-200 transition">Close</button>
       </div>
     </div>
   </div>
+
+  <!-- Non-blocking Toast Notification Stack -->
+  <div id="torq-toast-container" class="fixed bottom-4 right-4 z-[60] flex flex-col space-y-2 max-w-sm pointer-events-none"></div>
 
   <!-- Hidden File Input for Attachments -->
   <input type="file" id="global-file-input" multiple class="hidden">
@@ -972,7 +1033,14 @@
       sessions: [],
       projects: [],
       files: [],
+      pendingChanges: {},
       expandedFolders: new Set(),
+      loadedChildDirs: new Set(),
+      loadingChildDirs: new Set(),
+      workspaceTruncated: false,
+      workspaceSwitchEpoch: 0,
+      filesFetchEpoch: 0,
+      isSwitchingWorkspace: false,
       workspaceRoot: '',
       workspaceName: '',
       git: { is_git: false, branch: 'main', branches: ['main'] },
@@ -983,6 +1051,76 @@
     };
 
     function $(id) { return document.getElementById(id); }
+
+    function showToast(message, type = 'info', durationMs = 4200) {
+      const container = $('torq-toast-container');
+      if (!container) return;
+      const styles = {
+        success: {
+          border: 'border-accent-emerald/35',
+          icon: 'fa-solid fa-circle-check text-accent-emerald',
+        },
+        warning: {
+          border: 'border-accent-amber/35',
+          icon: 'fa-solid fa-triangle-exclamation text-accent-amber',
+        },
+        error: {
+          border: 'border-accent-rose/40',
+          icon: 'fa-solid fa-circle-exclamation text-accent-rose',
+        },
+        info: {
+          border: 'border-accent-steel/35',
+          icon: 'fa-solid fa-circle-info text-accent-steel',
+        },
+      }[type] || { border: 'border-white/15', icon: 'fa-solid fa-circle-info text-accent-steel' };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto bg-surface-card/95 backdrop-blur border ${styles.border} rounded-xl px-3.5 py-2.5 shadow-2xl flex items-start space-x-2.5 text-xs text-text-primary transition-all duration-200`;
+      toast.innerHTML = `
+        <i class="${styles.icon} mt-0.5 shrink-0"></i>
+        <span class="flex-1 leading-snug break-words">${escapeHtml(String(message || ''))}</span>
+        <button type="button" class="text-text-muted hover:text-white ml-1 shrink-0" aria-label="Dismiss notification">✕</button>
+      `;
+      const dismissBtn = toast.querySelector('button');
+      const removeToast = () => {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      };
+      if (dismissBtn) dismissBtn.onclick = removeToast;
+      container.appendChild(toast);
+      if (durationMs > 0) {
+        setTimeout(removeToast, durationMs);
+      }
+    }
+
+    function setInlineModalError(elId, message) {
+      const el = $(elId);
+      if (!el) return;
+      if (message) {
+        el.textContent = message;
+        el.classList.remove('hidden');
+      } else {
+        el.textContent = '';
+        el.classList.add('hidden');
+      }
+    }
+
+    function resetWorkspaceScopedState() {
+      appState.workspaceSwitchEpoch += 1;
+      appState.filesFetchEpoch += 1;
+      appState.files = [];
+      appState.pendingChanges = {};
+      appState.expandedFolders = new Set();
+      appState.loadedChildDirs = new Set();
+      appState.loadingChildDirs = new Set();
+      appState.workspaceTruncated = false;
+      appState.currentModalFile = null;
+      const filterInput = $('file-filter-input');
+      if (filterInput) filterInput.value = '';
+    }
+
+    function normalizePathKey(p) {
+      return String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    }
 
     // Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
@@ -1015,7 +1153,7 @@
       $('add-project-modal').classList.add('hidden');
       $('create-project-modal').classList.add('hidden');
       $('clear-confirm-modal').classList.add('hidden');
-      $('config-modal').classList.add('hidden');
+      closeConfigModal();
       closeMemoryDrawer();
     }
 
@@ -1096,11 +1234,12 @@
 
     // Projects Management (Unified Workspace Source of Truth)
     async function fetchProjects() {
+      const container = $('projects-list');
       try {
         const res = await fetch('/api/projects');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         appState.projects = data.projects || [];
-        const container = $('projects-list');
         container.innerHTML = '';
 
         if (appState.projects.length === 0) {
@@ -1109,8 +1248,9 @@
         }
 
         appState.projects.forEach(p => {
-          const isActive = p.is_active;
+          const isActive = !!p.is_active;
           const item = document.createElement('div');
+          item.title = p.path || p.name || '';
           item.className = `p-1.5 px-2 rounded-lg cursor-pointer flex items-center justify-between text-xs transition group ${
             isActive ? 'bg-white/[0.08] text-white border border-white/10 font-medium' : 'text-text-secondary hover:text-white hover:bg-white/[0.04]'
           }`;
@@ -1120,80 +1260,194 @@
               <span class="truncate font-sans font-medium">${escapeHtml(p.name)}</span>
             </div>
             <div class="flex items-center space-x-1.5 shrink-0">
-              ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-accent-emerald"></span>' : `
-                <button onclick="removeProject('${escapeHtml(p.path)}', event)" title="Remove from recent" class="hidden group-hover:flex text-text-muted hover:text-accent-rose text-[10px] p-0.5">✕</button>
-              `}
+              ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-accent-emerald" title="Active workspace"></span>' : ''}
+              ${!isActive ? '<button type="button" data-action="remove-project" title="Remove from recent projects (keeps files on disk)" class="hidden group-hover:flex text-text-muted hover:text-accent-rose text-[10px] p-0.5">✕</button>' : ''}
             </div>
           `;
+          const removeBtn = item.querySelector('[data-action="remove-project"]');
+          if (removeBtn) {
+            removeBtn.onclick = (e) => {
+              e.stopPropagation();
+              removeProject(p.path, e);
+            };
+          }
           if (!isActive) {
             item.onclick = () => switchWorkspace(p.path);
           }
           container.appendChild(item);
         });
-      } catch (err) {}
+      } catch (err) {
+        if (container) {
+          container.innerHTML = `
+            <div class="text-accent-rose text-[11px] px-1 py-1 flex items-center justify-between">
+              <span>Failed to load projects</span>
+              <button type="button" onclick="fetchProjects()" class="px-1.5 py-0.5 rounded bg-white/[0.08] text-white text-[10px]">Retry</button>
+            </div>
+          `;
+        }
+      }
     }
 
     function openAddProjectModal() {
+      setInlineModalError('add-project-error', '');
       $('add-project-modal').classList.remove('hidden');
+      $('add-project-path-input').value = '';
       $('add-project-path-input').focus();
     }
 
     async function submitAddProject() {
       const path = $('add-project-path-input').value.trim();
-      if (!path) return;
+      setInlineModalError('add-project-error', '');
+      if (!path) {
+        setInlineModalError('add-project-error', 'Please enter a project directory path.');
+        return;
+      }
+      if (appState.isExecuting) {
+        setInlineModalError('add-project-error', 'Cannot switch workspaces while a run is active.');
+        return;
+      }
+      const btn = $('btn-submit-add-project');
+      const oldText = btn ? btn.textContent : 'Open Project';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Opening...';
+      }
       try {
         const res = await fetch('/api/projects/add', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: path }),
         });
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to add project');
+          const msg = data.detail || 'Failed to add project';
+          setInlineModalError('add-project-error', msg);
+          showToast(msg, 'error');
           return;
         }
+        resetWorkspaceScopedState();
+        const nextRoot = data.workspace_root || data.active_workspace;
+        const nextName = data.workspace_name || data.active_project;
+        if (nextRoot) appState.workspaceRoot = nextRoot;
+        if (nextName) {
+          appState.workspaceName = nextName;
+          if ($('header-ws-name')) $('header-ws-name').textContent = nextName;
+          if ($('capsule-ws-name')) $('capsule-ws-name').textContent = nextName;
+        }
+        appState.activeSessionId = 'session-1';
+        try { localStorage.setItem('torq_active_session_id', 'session-1'); } catch (e) {}
         $('add-project-modal').classList.add('hidden');
         $('add-project-path-input').value = '';
-        fetchStatus();
-        fetchProjects();
-        fetchFiles();
-        fetchSessions();
+        await Promise.all([fetchStatus(), fetchProjects(), fetchFiles(false)]);
+        await fetchSessions();
+        await loadSession('session-1');
+        showToast(`Opened project ${appState.workspaceName || path}`, 'success');
       } catch (err) {
-        alert('Error adding project: ' + err.message);
+        const msg = 'Error adding project: ' + err.message;
+        setInlineModalError('add-project-error', msg);
+        showToast(msg, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
       }
     }
 
     async function removeProject(path, event) {
       if (event) event.stopPropagation();
+      const wasActive = normalizePathKey(path) === normalizePathKey(appState.workspaceRoot);
       try {
-        await fetch('/api/projects', {
+        const res = await fetch('/api/projects', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: path }),
         });
-        fetchProjects();
-      } catch (err) {}
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.detail || 'Could not remove project from list.', 'error');
+          return;
+        }
+        const nextRoot = data.workspace_root || data.active_workspace;
+        if (wasActive || (nextRoot && normalizePathKey(nextRoot) !== normalizePathKey(appState.workspaceRoot))) {
+          resetWorkspaceScopedState();
+          appState.workspaceRoot = nextRoot || appState.workspaceRoot;
+          if (nextRoot) {
+            const derivedName = nextRoot.split(/[\\/]+/).filter(Boolean).pop() || '';
+            if (derivedName) {
+              appState.workspaceName = derivedName;
+              if ($('header-ws-name')) $('header-ws-name').textContent = derivedName;
+              if ($('capsule-ws-name')) $('capsule-ws-name').textContent = derivedName;
+            }
+          }
+          appState.activeSessionId = 'session-1';
+          try { localStorage.setItem('torq_active_session_id', 'session-1'); } catch (e) {}
+          await Promise.all([fetchStatus(), fetchProjects(), fetchFiles(false)]);
+          await fetchSessions();
+          await loadSession('session-1');
+        } else {
+          await Promise.all([fetchProjects(), fetchStatus()]);
+        }
+        showToast('Removed project from recent list (files on disk kept untouched).', 'info');
+      } catch (err) {
+        showToast('Error removing project: ' + err.message, 'error');
+      }
     }
 
-    async function switchWorkspace(path) {
+    async function switchWorkspace(path, options = {}) {
+      const errorElId = options.errorElId || '';
+      if (errorElId) setInlineModalError(errorElId, '');
+      if (!path || !String(path).trim()) {
+        if (errorElId) setInlineModalError(errorElId, 'Please enter a workspace directory path.');
+        return { ok: false, error: 'Empty path' };
+      }
+      if (appState.isExecuting) {
+        const msg = 'Stop the active run before switching workspaces.';
+        if (errorElId) setInlineModalError(errorElId, msg);
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+      if (appState.isSwitchingWorkspace) {
+        return { ok: false, error: 'Switch already in progress' };
+      }
+      appState.isSwitchingWorkspace = true;
       try {
         const res = await fetch('/api/workspace/switch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: path }),
         });
-        if (res.ok) {
-          appState.activeSessionId = 'session-1';
-          try {
-            localStorage.setItem('torq_active_session_id', 'session-1');
-          } catch (e) {}
-          fetchStatus();
-          fetchProjects();
-          fetchFiles();
-          await fetchSessions();
-          await loadSession('session-1');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.detail || 'Failed to switch workspace directory.';
+          if (errorElId) setInlineModalError(errorElId, msg);
+          showToast(msg, 'error');
+          return { ok: false, error: msg };
         }
-      } catch (err) {}
+        resetWorkspaceScopedState();
+        if (data.workspace_root) appState.workspaceRoot = data.workspace_root;
+        if (data.workspace_name) {
+          appState.workspaceName = data.workspace_name;
+          if ($('header-ws-name')) $('header-ws-name').textContent = data.workspace_name;
+          if ($('capsule-ws-name')) $('capsule-ws-name').textContent = data.workspace_name;
+        }
+        appState.activeSessionId = 'session-1';
+        try {
+          localStorage.setItem('torq_active_session_id', 'session-1');
+        } catch (e) {}
+        await Promise.all([fetchStatus(), fetchProjects(), fetchFiles(false)]);
+        await fetchSessions();
+        await loadSession('session-1');
+        showToast(`Switched workspace to ${appState.workspaceName || data.workspace_root}`, 'success');
+        return { ok: true, data };
+      } catch (err) {
+        const msg = 'Workspace switch error: ' + err.message;
+        if (errorElId) setInlineModalError(errorElId, msg);
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      } finally {
+        appState.isSwitchingWorkspace = false;
+      }
     }
 
     // Search & Command Palette (⌘K)
@@ -1711,6 +1965,8 @@
       constructor(canvasId) {
         this.canvasId = canvasId;
         this.canvas = document.getElementById(canvasId);
+        this.logoSvg = document.getElementById('torq-processing-logo-svg');
+        this.logoGlow = document.getElementById('torq-processing-glow');
         this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
         this.isRunning = false;
         this.animId = null;
@@ -1725,6 +1981,12 @@
         if (!this.canvas) {
           this.canvas = document.getElementById(this.canvasId);
           if (this.canvas) this.ctx = this.canvas.getContext('2d');
+        }
+        if (!this.logoSvg) {
+          this.logoSvg = document.getElementById('torq-processing-logo-svg');
+        }
+        if (!this.logoGlow) {
+          this.logoGlow = document.getElementById('torq-processing-glow');
         }
         if (!this.canvas || !this.ctx) return;
         this.dpr = Math.max(window.devicePixelRatio || 1, 2);
@@ -1865,28 +2127,38 @@
           }
         }
 
-        // Ambient floating halo particles for cosmic depth
-        for (let k = 0; k < 16; k++) {
-          const phi = (2 * Math.PI * k) / 16.0 + ((((k * 13) % 7) - 3) / 10.0) * 0.35;
-          const rad = 42 + ((k * 17) % 24);
-          const ox = cx_css + Math.cos(phi) * rad;
-          const oy = cy_css + Math.sin(phi) * rad;
-          const color = k % 2 === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(155,184,213,0.55)';
-          const endX = cx_css + Math.cos(phi + 0.3) * (rad + 12);
-          const endY = cy_css + Math.sin(phi + 0.3) * (rad + 12);
+        // Symmetrical circular dim-white surrounding particles (synchronized degeneration & reformation)
+        const RING_COUNT = 16;
+        const RING_RADIUS = 56;
+        for (let k = 0; k < RING_COUNT; k++) {
+          const phi = (2 * Math.PI * k) / RING_COUNT - Math.PI / 2;
+          const ox = cx_css + Math.cos(phi) * RING_RADIUS;
+          const oy = cy_css + Math.sin(phi) * RING_RADIUS;
+
+          const travelDist = 14 + (k % 3) * 3;
+          const curlSign = (k % 2 === 0 ? 1 : -1) * ((k % 5 === 0) ? -1 : 1);
+          const curlAmount = 0.22 + ((k * 3) % 5) * 0.04;
+          const endTheta = phi + curlSign * curlAmount;
+          const targetR = Math.min(76, RING_RADIUS + travelDist);
+          const endX = cx_css + Math.cos(endTheta) * targetR;
+          const endY = cy_css + Math.sin(endTheta) * targetR;
+          const arcBow = (2.6 + (k % 4) * 1.0) * curlSign;
+          const detachStart = ((k * 5) % RING_COUNT) / RING_COUNT * 0.36;
+          const returnStart = ((k * 7) % RING_COUNT) / RING_COUNT * 0.32;
 
           this.particles.push({
             ox, oy,
             tx: ox, ty: oy,
             sx: endX, sy: endY,
             endX, endY,
-            r0: rad, theta0: phi,
-            arcBow: 2.0,
-            detachStart: 0.1,
-            returnStart: 0.2,
-            color,
-            rgb: [56, 189, 248],
-            baseAlpha: 0.55,
+            r0: RING_RADIUS,
+            theta0: phi,
+            arcBow,
+            detachStart,
+            returnStart,
+            color: 'rgba(244, 244, 245, 0.72)',
+            rgb: [244, 244, 245],
+            baseAlpha: 0.45,
             size: 1.8,
             weight: 1.0,
             type: 'ambient',
@@ -1927,6 +2199,14 @@
       }
 
       drawVectorBrandmark(opacity, glowIntensity) {
+        const clampedAlpha = opacity <= 0.01 ? 0 : Math.min(1.0, Math.max(0.0, opacity));
+        if (this.logoGlow) {
+          this.logoGlow.style.opacity = clampedAlpha > 0 ? String(0.28 + 0.45 * glowIntensity * clampedAlpha) : '0';
+        }
+        if (this.logoSvg) {
+          this.logoSvg.style.opacity = String(clampedAlpha);
+          return;
+        }
         if (opacity <= 0.01) return;
         const ctx = this.ctx;
         if (!ctx) return;
@@ -2024,15 +2304,18 @@
           const glow = 0.35 + 0.15 * Math.sin(p * Math.PI);
           this.drawVectorBrandmark(1.0, glow);
 
-          // All particles rest on their original sampled logo coordinates
+          // Render only the symmetrical surrounding circular particles cleanly (keep solid SVG logo crisp)
           for (let pt of this.particles) {
-            drawPixel(pt.ox, pt.oy, pt.size, pt.color, pt.baseAlpha * 0.95);
+            if (pt.type === 'ambient') {
+              drawPixel(pt.ox, pt.oy, pt.size, pt.color, pt.baseAlpha * 0.95);
+            }
           }
         }
         // STAGE 2: True Pixel Disintegration (900 - 1900ms)
         // Vector logo is completely disabled.
         // Each sampled pixel physically breaks off and disperses outward.
         else if (t < 1900) {
+          this.drawVectorBrandmark(0.0, 0.0);
           const p = (t - 900.0) / 1000.0; // 0.0 to 1.0
 
           for (let pt of this.particles) {
@@ -2062,6 +2345,7 @@
         // Complete T and hexagon are 100% absent as solid shapes.
         // Free-form particle cloud drifts in dark space with organic micro-swirl.
         else if (t < 2600) {
+          this.drawVectorBrandmark(0.0, 0.0);
           const p = (t - 1900.0) / 700.0; // 0.0 to 1.0
           const drift = 1.0 + 0.08 * Math.sin(p * Math.PI);
           const pAlpha = 0.80 - 0.15 * Math.sin(p * Math.PI);
@@ -2079,6 +2363,8 @@
         // Hexagon outline, central T and cyan accent progressively coalesce and solidify.
         else {
           const p = (t - 2600.0) / 1200.0; // 0.0 to 1.0
+          const solidProgress = p >= 0.90 ? (p - 0.90) / 0.10 : 0.0;
+          this.drawVectorBrandmark(solidProgress, 0.35 * solidProgress);
 
           for (let pt of this.particles) {
             let x = pt.endX;
@@ -2098,12 +2384,15 @@
               alpha = pt.baseAlpha * (0.70 + 0.25 * localP);
             }
 
+            if (pt.type !== 'ambient' && solidProgress > 0) {
+              alpha *= (1.0 - solidProgress);
+            }
+
             drawPixel(x, y, pt.size, pt.color, alpha);
           }
 
-          // As particles lock home in final 10%, solid vector stroke takes over seamlessly
+          // Preserve explicit solid-takeover contract
           if (p >= 0.90) {
-            const solidProgress = (p - 0.90) / 0.10;
             this.drawVectorBrandmark(solidProgress, 0.35 * solidProgress);
           }
         }
@@ -2115,12 +2404,19 @@
       if (statusEl && status) {
         statusEl.textContent = status;
       }
+      const modeLabel = $('progress-mode-label');
+      if (modeLabel && phase && phase !== 'LIVE EXECUTION STATUS') {
+        modeLabel.textContent = phase;
+      }
     }
 
     function mapEventToStatus(ev, mode) {
-      if (!ev || !ev.event_type) return null;
-      const et = ev.event_type;
-      const data = ev.data || {};
+      if (!ev) return null;
+      if (ev.stage && ev.message) {
+        return { phase: ev.stage, text: ev.message };
+      }
+      const et = ev.event_type || '';
+      const data = ev.data || ev.payload || {};
 
       switch (et) {
         case 'agent.started':
@@ -2130,8 +2426,9 @@
           return { phase: 'RESUMING', text: 'Resuming from saved checkpoint...' };
 
         case 'agent.thinking':
+          if (ev.message) return { phase: 'INFERENCE', text: ev.message };
           if (mode === 'ask') {
-            return { phase: 'RETRIEVAL & SYNTHESIS', text: 'Synthesizing response from codebase context...' };
+            return { phase: 'SYNTHESIS', text: 'Synthesizing response from codebase context...' };
           } else if (mode === 'plan') {
             return { phase: 'PLANNING', text: 'Analyzing requirements and drafting implementation steps...' };
           } else {
@@ -2147,13 +2444,15 @@
 
           if (tool === 'list_files') {
             return { phase: 'WORKSPACE INSPECTION', text: baseName && baseName !== '.' ? `Listing files in ${baseName}...` : 'Discovering workspace files...' };
+          } else if (tool === 'get_project_structure') {
+            return { phase: 'WORKSPACE INSPECTION', text: 'Scanning workspace file tree...' };
           } else if (tool === 'read_file') {
             return { phase: 'WORKSPACE INSPECTION', text: baseName ? `Reading ${baseName}...` : 'Reading source files...' };
           } else if (tool === 'search_in_files' || tool === 'find_by_name') {
             return { phase: 'WORKSPACE INSPECTION', text: target ? `Searching codebase for "${target}"...` : 'Searching codebase...' };
           } else if (tool === 'create_file') {
             return { phase: 'FILE CREATION', text: baseName ? `Creating ${baseName}...` : 'Creating file...' };
-          } else if (tool === 'edit_file') {
+          } else if (tool === 'edit_file' || tool === 'apply_patch') {
             return { phase: 'FILE MODIFICATION', text: baseName ? `Updating ${baseName}...` : 'Modifying file...' };
           } else if (tool === 'delete_file') {
             return { phase: 'FILE DELETION', text: baseName ? `Removing ${baseName}...` : 'Deleting file...' };
@@ -2166,6 +2465,12 @@
           } else {
             return { phase: 'TOOL EXECUTION', text: `Executing ${tool}...` };
           }
+        }
+
+        case 'agent.tool_completed':
+        case 'tool.completed': {
+          const tool = data.tool || 'tool';
+          return { phase: 'TOOL COMPLETED', text: `Completed ${tool}` };
         }
 
         case 'file.created': {
@@ -2244,12 +2549,15 @@
       const es = new EventSource(`/api/runs/${runId}/stream`);
       appState.activeEventSource = es;
 
-      es.onmessage = (event) => {
+      const processMessage = (event) => {
         try {
           const ev = JSON.parse(event.data);
           handleLiveRunEvent(ev);
         } catch (err) {}
       };
+
+      es.onmessage = processMessage;
+      es.addEventListener('message', processMessage);
 
       es.onerror = () => {
         // Handled cleanly when task ends or closes
@@ -2257,7 +2565,8 @@
     }
 
     function handleLiveRunEvent(ev) {
-      if (!ev || !ev.event_type) return;
+      if (!ev) return;
+      const data = ev.data || ev.payload || {};
 
       // Update dynamic operational status and phase
       const statusUpdate = mapEventToStatus(ev, appState.activeMode);
@@ -2265,37 +2574,50 @@
         updateProcessingStatus(statusUpdate.phase, statusUpdate.text);
       }
 
-      if (ev.event_type === 'file.created' || ev.event_type === 'file.updated') {
-        const filePath = ev.data.path;
+      if (ev.event_type === 'file.created' || ev.event_type === 'file.updated' || ev.event_type === 'directory.created') {
+        const rawPath = data.path;
+        const filePath = ev.event_type === 'directory.created' && rawPath && !rawPath.endsWith('/') ? `${rawPath}/` : rawPath;
         if (filePath) {
           if (!appState.files.includes(filePath)) {
             appState.files.push(filePath);
             appState.files.sort();
           }
-          if (!appState.pendingChanges) appState.pendingChanges = {};
-          appState.pendingChanges[filePath] = ev.event_type === 'file.created' ? 'new' : 'modified';
+          if (ev.event_type !== 'directory.created') {
+            if (!appState.pendingChanges) appState.pendingChanges = {};
+            appState.pendingChanges[filePath] = ev.event_type === 'file.created' ? 'new' : 'modified';
+          }
           
           // Auto-expand directory containing the file
-          const parts = filePath.split('/');
+          const parts = filePath.replace(/\/$/, '').split('/');
           for (let i = 1; i < parts.length; i++) {
             const parent = parts.slice(0, i).join('/');
             appState.expandedFolders.delete(`collapse:${parent}`);
           }
 
           const counter = $('files-counter');
-          if (counter) counter.textContent = appState.files.length;
-          renderFileTree(appState.files);
+          if (counter) counter.textContent = appState.files.filter(x => x !== '... [truncated]').length;
+          const filterInput = $('file-filter-input');
+          if (filterInput && filterInput.value.trim()) {
+            filterFileTree(filterInput.value);
+          } else {
+            renderFileTree(appState.files);
+          }
         }
       } else if (ev.event_type === 'file.deleted') {
-        const filePath = ev.data.path;
+        const filePath = data.path || (ev.data && ev.data.path);
         if (filePath) {
           const prefix = filePath.endsWith('/') ? filePath : filePath + '/';
           appState.files = appState.files.filter(f => f !== filePath && !f.startsWith(prefix) && f !== prefix);
           if (!appState.pendingChanges) appState.pendingChanges = {};
           appState.pendingChanges[filePath] = 'deleted';
           const counter = $('files-counter');
-          if (counter) counter.textContent = appState.files.length;
-          renderFileTree(appState.files);
+          if (counter) counter.textContent = appState.files.filter(x => x !== '... [truncated]').length;
+          const filterInput = $('file-filter-input');
+          if (filterInput && filterInput.value.trim()) {
+            filterFileTree(filterInput.value);
+          } else {
+            renderFileTree(appState.files);
+          }
         }
       } else if (ev.event_type === 'workspace.changes_approved' || ev.event_type === 'workspace.changes_discarded') {
         fetchFiles(false);
@@ -2455,20 +2777,27 @@
         `;
       }
 
-      // Sanitize final report so raw tool JSON is never rendered to the user
+      // Sanitize final report so raw tool JSON is never rendered to the user, and genuine explanations are preserved
       let reportText = response.final_report || 'Task complete.';
       const trimmedRep = reportText.trim();
-      if (trimmedRep.startsWith('{') && (trimmedRep.includes('"action"') || trimmedRep.includes('"tool_name"') || trimmedRep.includes('"tool_arguments"'))) {
+      if (trimmedRep.startsWith('{') && (trimmedRep.includes('"action"') || trimmedRep.includes('"tool_name"') || trimmedRep.includes('"tool_arguments"') || trimmedRep.includes('"text"') || trimmedRep.includes('"summary"'))) {
         try {
           const parsed = JSON.parse(trimmedRep);
-          const tName = parsed.tool_name || parsed.tool || parsed.action || 'operation';
-          const p = parsed.tool_arguments?.path || parsed.arguments?.path || '';
-          if (response.changed_files && response.changed_files.length > 0) {
-            reportText = `### Task Completed\n\nSuccessfully updated ${response.changed_files.map(f => '`' + escapeHtml(f.path) + '`').join(', ')} with the requested operations.`;
-          } else if (p) {
-            reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\` on \`${escapeHtml(p)}\`.`;
+          const innerText = parsed.text || parsed.summary || parsed.explanation || parsed.content || parsed.response || parsed.message;
+          if (innerText && typeof innerText === 'string' && innerText.trim().length > 10) {
+            reportText = innerText.trim();
           } else {
-            reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\`.`;
+            const tName = parsed.tool_name || parsed.tool || parsed.action || 'operation';
+            const p = parsed.tool_arguments?.path || parsed.arguments?.path || '';
+            if (response.changed_files && response.changed_files.length > 0) {
+              reportText = `### Task Completed\n\nSuccessfully updated ${response.changed_files.map(f => '`' + escapeHtml(f.path) + '`').join(', ')} with the requested operations.`;
+            } else if (p) {
+              reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\` on \`${escapeHtml(p)}\`.`;
+            } else if (tName && tName !== 'operation' && tName !== 'respond') {
+              reportText = `### Task Completed\n\nSuccessfully executed \`${escapeHtml(tName)}\`.`;
+            } else {
+              reportText = 'Task completed successfully.';
+            }
           }
         } catch(e) {
           if (response.changed_files && response.changed_files.length > 0) {
@@ -2481,6 +2810,7 @@
 
       const div = document.createElement('div');
       div.className = 'agent-turn flex flex-col space-y-2';
+      const isActualFallback = response.fallback_used && response.requested_model && response.active_model && response.requested_model !== response.active_model;
       div.innerHTML = `
         <div class="flex items-center justify-between text-xs text-text-muted px-1">
           <div class="flex items-center space-x-2">
@@ -2488,12 +2818,12 @@
               <path d="M12 2L4 6.5V17.5L12 22L20 17.5V6.5L12 2Z" stroke="#9BB8D5" stroke-width="2"/>
             </svg>
             <span class="font-medium text-text-primary">TORQ CODE</span>
-            ${response.fallback_used ? `
+            ${isActualFallback ? `
               <span class="text-[10px] text-accent-amber font-mono bg-accent-amber/10 px-1.5 py-0.5 rounded border border-accent-amber/20" title="Fallback from ${escapeHtml(getModelDisplayName(response.requested_model) || 'Primary')}: ${escapeHtml(response.fallback_reason || '')}">
                 ${escapeHtml(getModelDisplayName(response.requested_model) || 'Primary')} → Fallback: ${escapeHtml(getModelDisplayName(response.active_model) || 'Local')}
               </span>
             ` : `
-              <span class="text-[10px] text-text-muted font-mono">(${escapeHtml(getModelDisplayName(response.active_model) || 'Local')})</span>
+              <span class="text-[10px] text-text-muted font-mono">(${escapeHtml(getModelDisplayName(response.active_model || response.requested_model) || 'Local')})</span>
             `}
             <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-text-secondary uppercase font-mono">${response.mode || 'agent'}</span>
           </div>
@@ -2967,29 +3297,56 @@
 
         // Recent Workspaces for Switcher
         const recentList = $('recent-workspaces-list');
-        recentList.innerHTML = '';
-        (data.recent_workspaces || [data.workspace_root]).forEach(p => {
-          const item = document.createElement('div');
-          item.className = 'px-2.5 py-1.5 rounded-lg bg-canvas/60 hover:bg-white/[0.04] cursor-pointer text-[11px] font-mono truncate text-text-secondary hover:text-white transition flex items-center justify-between group';
-          item.innerHTML = `
-            <span class="truncate flex items-center space-x-1.5">
-              <i class="fa-regular fa-folder text-accent-steel text-[10px]"></i>
-              <span class="truncate">${escapeHtml(p)}</span>
-            </span>
-            <span class="text-[9px] font-mono text-text-muted group-hover:text-white shrink-0 ml-1">Open →</span>
-          `;
-          item.onclick = () => {
-            $('workspace-path-input').value = p;
-            submitWorkspaceSwitch();
-          };
-          recentList.appendChild(item);
-        });
-        $('workspace-path-input').value = data.workspace_root;
+        if (recentList) {
+          recentList.innerHTML = '';
+          const recents = data.recent_workspaces || (data.workspace_root ? [data.workspace_root] : []);
+          if (recents.length === 0) {
+            recentList.innerHTML = '<div class="text-text-muted italic text-[11px] px-2 py-1.5">No recent workspaces recorded</div>';
+          } else {
+            recents.forEach(p => {
+              const isCurrent = normalizePathKey(p) === normalizePathKey(data.workspace_root);
+              const item = document.createElement('div');
+              item.title = p;
+              item.className = `px-2.5 py-1.5 rounded-lg cursor-pointer text-[11px] font-mono truncate transition flex items-center justify-between group ${
+                isCurrent ? 'bg-white/[0.08] text-white border border-white/10' : 'bg-canvas/60 hover:bg-white/[0.04] text-text-secondary hover:text-white'
+              }`;
+              item.innerHTML = `
+                <span class="truncate flex items-center space-x-1.5 min-w-0">
+                  <i class="fa-regular ${isCurrent ? 'fa-folder-open text-accent-emerald' : 'fa-folder text-accent-steel'} text-[10px] shrink-0"></i>
+                  <span class="truncate">${escapeHtml(p)}</span>
+                </span>
+                <span class="flex items-center space-x-1.5 shrink-0 ml-1.5">
+                  ${isCurrent ? '<span class="text-[9px] font-mono text-accent-emerald">Active</span>' : '<span class="text-[9px] font-mono text-text-muted group-hover:text-white">Open →</span>'}
+                  ${!isCurrent ? '<button type="button" data-action="remove-recent" title="Remove from recent list" class="hidden group-hover:inline-flex text-text-muted hover:text-accent-rose text-[10px] px-0.5">✕</button>' : ''}
+                </span>
+              `;
+              const rmBtn = item.querySelector('[data-action="remove-recent"]');
+              if (rmBtn) {
+                rmBtn.onclick = (e) => {
+                  e.stopPropagation();
+                  removeProject(p, e);
+                };
+              }
+              item.onclick = () => {
+                $('workspace-path-input').value = p;
+                if (!isCurrent) {
+                  submitWorkspaceSwitch();
+                } else {
+                  closeWorkspaceModal();
+                }
+              };
+              recentList.appendChild(item);
+            });
+          }
+        }
+        if ($('workspace-path-input')) $('workspace-path-input').value = data.workspace_root || '';
 
       } catch (err) {}
     }
 
     async function fetchFiles(rotate = false) {
+      const reqEpoch = ++appState.filesFetchEpoch;
+      const wsEpoch = appState.workspaceSwitchEpoch;
       const icon = $('files-refresh-icon');
       if (rotate && icon) icon.classList.add('fa-spin');
       const container = $('file-list');
@@ -3005,20 +3362,35 @@
           throw new Error(`HTTP ${res.status}`);
         }
         const data = await res.json();
+        if (reqEpoch !== appState.filesFetchEpoch || wsEpoch !== appState.workspaceSwitchEpoch) {
+          return;
+        }
         appState.files = data.files || [];
+        appState.workspaceTruncated = !!data.truncated || appState.files.includes('... [truncated]');
+        appState.loadedChildDirs = new Set();
+        appState.loadingChildDirs = new Set();
         appState.pendingChanges = (data.pending_changes || []).reduce((acc, curr) => {
           acc[curr.path] = curr.change_type;
           return acc;
         }, {});
+        const visibleCount = appState.files.filter(f => f !== '... [truncated]').length;
         const counter = $('files-counter');
-        if (counter) counter.textContent = appState.files.length;
-        renderFileTree(appState.files);
+        if (counter) counter.textContent = appState.workspaceTruncated ? `${visibleCount}+` : `${visibleCount}`;
+        const filterInput = $('file-filter-input');
+        if (filterInput && filterInput.value.trim()) {
+          filterFileTree(filterInput.value);
+        } else {
+          renderFileTree(appState.files);
+        }
       } catch (err) {
+        if (reqEpoch !== appState.filesFetchEpoch || wsEpoch !== appState.workspaceSwitchEpoch) {
+          return;
+        }
         console.warn('Files fetch error:', err);
         container.innerHTML = `
           <div class="text-accent-rose text-[11px] p-2 space-y-1">
             <div class="flex items-center space-x-1"><i class="fa-solid fa-triangle-exclamation"></i><span>Failed to load files</span></div>
-            <button onclick="fetchFiles(true)" class="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Retry</button>
+            <button type="button" onclick="fetchFiles(true)" class="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Retry</button>
           </div>
         `;
       } finally {
@@ -3026,47 +3398,108 @@
       }
     }
 
+    async function loadFolderChildren(folderRelPath) {
+      const cleanDir = String(folderRelPath || '').replace(/\/+$/, '');
+      if (!cleanDir || appState.loadingChildDirs.has(cleanDir)) return [];
+      const wsEpoch = appState.workspaceSwitchEpoch;
+      appState.loadingChildDirs.add(cleanDir);
+      renderFileTree(appState.files);
+      try {
+        const res = await fetch(`/api/workspace/children?path=${encodeURIComponent(cleanDir)}`);
+        const data = await res.json().catch(() => ({}));
+        if (wsEpoch !== appState.workspaceSwitchEpoch) return [];
+        if (!res.ok) {
+          showToast(data.detail || `Could not inspect ${cleanDir}`, 'error');
+          return [];
+        }
+        const children = (data.entries || data.children || []).filter(c => c !== '... [truncated]');
+        appState.loadedChildDirs.add(cleanDir);
+        if (children.length > 0) {
+          const prefix = `${cleanDir}/`;
+          const existingSet = new Set(appState.files);
+          const toInsert = children.filter(c => !existingSet.has(c));
+          if (toInsert.length > 0) {
+            const parentIdx = appState.files.indexOf(prefix);
+            if (parentIdx !== -1) {
+              appState.files.splice(parentIdx + 1, 0, ...toInsert);
+            } else {
+              appState.files = appState.files.concat(toInsert);
+            }
+          }
+          const visibleCount = appState.files.filter(f => f !== '... [truncated]').length;
+          const counter = $('files-counter');
+          if (counter) counter.textContent = appState.workspaceTruncated ? `${visibleCount}+` : `${visibleCount}`;
+        }
+        return children;
+      } catch (err) {
+        showToast(`Failed to load folder ${cleanDir}: ${err.message}`, 'error');
+        return [];
+      } finally {
+        if (wsEpoch === appState.workspaceSwitchEpoch) {
+          appState.loadingChildDirs.delete(cleanDir);
+          const filterInput = $('file-filter-input');
+          if (filterInput && filterInput.value.trim()) {
+            filterFileTree(filterInput.value);
+          } else {
+            renderFileTree(appState.files);
+          }
+        }
+      }
+    }
+
     function filterFileTree(query) {
       if (!query || !query.trim()) {
-        renderFileTree(appState.files);
+        renderFileTree(appState.files, false);
         return;
       }
       const q = query.trim().toLowerCase();
-      const filtered = appState.files.filter(f => f.toLowerCase().includes(q));
-      renderFileTree(filtered);
+      const filtered = appState.files.filter(f => f !== '... [truncated]' && f.toLowerCase().includes(q));
+      renderFileTree(filtered, true);
     }
 
-    function renderFileTree(files) {
+    function renderFileTree(files, isFiltered = false) {
       const container = $('file-list');
       container.innerHTML = '';
-      if (!files || files.length === 0) {
-        container.innerHTML = '<div class="text-text-muted italic text-[11px] p-2">Empty workspace (0 files)</div>';
+      const validFiles = (files || []).filter(f => f && f !== '... [truncated]');
+      const hadTruncated = (files || []).includes('... [truncated]') || appState.workspaceTruncated;
+      if (validFiles.length === 0) {
+        container.innerHTML = isFiltered
+          ? '<div class="text-text-muted italic text-[11px] p-2">No matching files</div>'
+          : '<div class="text-text-muted italic text-[11px] p-2">Empty workspace (0 files)</div>';
         return;
       }
 
-      files.forEach(f => {
+      validFiles.forEach(f => {
         const isDir = f.endsWith('/');
         const cleanPath = isDir ? f.slice(0, -1) : f;
         const parts = cleanPath.split('/');
         const depth = parts.length - 1;
         const name = parts[parts.length - 1];
 
-        // Check if parent directory is collapsed
+        // Check if parent directory is collapsed (ignored when filtering)
         let isVisible = true;
-        for (let i = 1; i <= depth; i++) {
-          const parentDir = parts.slice(0, i).join('/');
-          if (appState.expandedFolders.has(`collapse:${parentDir}`)) {
-            isVisible = false;
-            break;
+        if (!isFiltered) {
+          for (let i = 1; i <= depth; i++) {
+            const parentDir = parts.slice(0, i).join('/');
+            if (appState.expandedFolders.has(`collapse:${parentDir}`)) {
+              isVisible = false;
+              break;
+            }
           }
         }
         if (!isVisible) return;
 
         const paddingLeft = `${depth * 12 + 6}px`;
+        const isLoadingDir = isDir && appState.loadingChildDirs.has(cleanPath);
+        const hasLoadedChildren = isDir && appState.files.some(entry => entry !== f && entry.startsWith(`${cleanPath}/`));
+        const needsLazyFetch = isDir && !hasLoadedChildren && !appState.loadedChildDirs.has(cleanPath);
+        const isCollapsed = isDir && (
+          appState.expandedFolders.has(`collapse:${cleanPath}`) ||
+          (needsLazyFetch && depth >= 3)
+        );
 
         let iconClass = 'fa-regular fa-file-code text-accent-steel';
         if (isDir) {
-          const isCollapsed = appState.expandedFolders.has(`collapse:${cleanPath}`);
           iconClass = isCollapsed ? 'fa-regular fa-folder text-accent-steel' : 'fa-regular fa-folder-open text-accent-steel';
         } else if (f.endsWith('.py')) {
           iconClass = 'fa-brands fa-python text-accent-sky';
@@ -3076,11 +3509,9 @@
           iconClass = 'fa-brands fa-markdown text-accent-steel';
         } else if (f.endsWith('.txt') || f.endsWith('.ini') || f.endsWith('.cfg')) {
           iconClass = 'fa-regular fa-file-lines text-text-muted';
-        } else if (f.startsWith('.')) {
+        } else if (name.startsWith('.')) {
           iconClass = 'fa-regular fa-file text-text-muted';
         }
-
-        const isCollapsed = isDir && appState.expandedFolders.has(`collapse:${cleanPath}`);
 
         const changeType = (!isDir && appState.pendingChanges && appState.pendingChanges[f]) || null;
         let badgeHtml = '';
@@ -3093,40 +3524,79 @@
         const item = document.createElement('div');
         item.className = 'group py-1 px-1.5 rounded-md hover:bg-white/[0.04] cursor-pointer flex items-center justify-between text-[11px] transition select-none';
         item.style.paddingLeft = paddingLeft;
-        
+        item.title = cleanPath;
+
+        const chevronHtml = isDir
+          ? (isLoadingDir
+              ? '<i class="fa-solid fa-circle-notch fa-spin text-[8px] text-accent-steel w-2.5"></i>'
+              : `<i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px] text-text-muted w-2.5"></i>`)
+          : '<span class="w-2.5"></span>';
+
         item.innerHTML = `
           <div class="flex items-center space-x-1.5 truncate">
-            ${isDir ? `<i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px] text-text-muted w-2.5"></i>` : '<span class="w-2.5"></span>'}
+            ${chevronHtml}
             <i class="${iconClass} text-[10px]"></i>
             <span class="truncate text-text-secondary group-hover:text-white font-sans">${escapeHtml(name)}${isDir ? '/' : ''}</span>
             ${badgeHtml}
           </div>
           <div class="hidden group-hover:flex items-center space-x-1 shrink-0 text-text-muted">
             ${!isDir ? `
-              <button onclick="previewFile('${escapeHtml(f)}', event)" title="Preview file" class="hover:text-white p-0.5"><i class="fa-regular fa-eye text-[10px]"></i></button>
-              <button onclick="quickAttachFile('${escapeHtml(f)}', event)" title="Attach file to prompt" class="hover:text-accent-steel p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
-              <button onclick="openFileEditor('${escapeHtml(f)}', event)" title="Edit file" class="hover:text-accent-sky p-0.5"><i class="fa-solid fa-pen text-[9px]"></i></button>
+              <button type="button" data-action="preview" title="Preview file" class="hover:text-white p-0.5"><i class="fa-regular fa-eye text-[10px]"></i></button>
+              <button type="button" data-action="attach" title="Attach file to prompt" class="hover:text-accent-steel p-0.5"><i class="fa-solid fa-paperclip text-[10px]"></i></button>
+              <button type="button" data-action="edit" title="Edit file" class="hover:text-accent-sky p-0.5"><i class="fa-solid fa-pen text-[9px]"></i></button>
             ` : ''}
-            <button onclick="openRenameModal('${escapeHtml(f)}', event)" title="Rename" class="hover:text-accent-amber p-0.5"><i class="fa-solid fa-i-cursor text-[9px]"></i></button>
-            <button onclick="promptDeleteFile('${escapeHtml(f)}', event)" title="Delete" class="hover:text-accent-rose p-0.5"><i class="fa-regular fa-trash-can text-[10px]"></i></button>
+            <button type="button" data-action="rename" title="Rename" class="hover:text-accent-amber p-0.5"><i class="fa-solid fa-i-cursor text-[9px]"></i></button>
+            <button type="button" data-action="delete" title="Delete" class="hover:text-accent-rose p-0.5"><i class="fa-regular fa-trash-can text-[10px]"></i></button>
           </div>
         `;
 
+        const bindBtn = (selector, handler) => {
+          const btn = item.querySelector(selector);
+          if (btn) btn.onclick = (e) => { e.stopPropagation(); handler(e); };
+        };
+        if (!isDir) {
+          bindBtn('[data-action="preview"]', (e) => previewFile(f, e));
+          bindBtn('[data-action="attach"]', (e) => quickAttachFile(f, e));
+          bindBtn('[data-action="edit"]', (e) => openFileEditor(f, e));
+        }
+        bindBtn('[data-action="rename"]', (e) => openRenameModal(f, e));
+        bindBtn('[data-action="delete"]', (e) => promptDeleteFile(f, e));
+
         if (isDir) {
-          item.onclick = (e) => {
+          item.onclick = async () => {
             const key = `collapse:${cleanPath}`;
-            if (appState.expandedFolders.has(key)) {
+            if (isCollapsed) {
               appState.expandedFolders.delete(key);
+              if (!hasLoadedChildren && !appState.loadedChildDirs.has(cleanPath)) {
+                await loadFolderChildren(cleanPath);
+                return;
+              }
+            } else if (!hasLoadedChildren && !appState.loadedChildDirs.has(cleanPath)) {
+              appState.expandedFolders.delete(key);
+              await loadFolderChildren(cleanPath);
+              return;
             } else {
               appState.expandedFolders.add(key);
             }
-            renderFileTree(appState.files);
+            const filterInput = $('file-filter-input');
+            if (filterInput && filterInput.value.trim()) {
+              filterFileTree(filterInput.value);
+            } else {
+              renderFileTree(appState.files, isFiltered);
+            }
           };
         } else {
           item.onclick = () => previewFile(f);
         }
         container.appendChild(item);
       });
+
+      if (!isFiltered && hadTruncated) {
+        const note = document.createElement('div');
+        note.className = 'text-[10px] text-text-muted/80 italic px-2 py-1 mt-1 border-t border-white/[0.04]';
+        note.textContent = 'Nested folders load on demand — click a folder to expand.';
+        container.appendChild(note);
+      }
     }
 
     // File Preview & Editor Modal Handlers
@@ -3135,7 +3605,11 @@
       try {
         const runIdParam = appState.activeRunId ? `&run_id=${encodeURIComponent(appState.activeRunId)}` : '';
         const res = await fetch(`/api/file?path=${encodeURIComponent(path)}${runIdParam}`);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.detail || `Unable to open ${path}`, 'error');
+          return;
+        }
         if (data.content !== undefined) {
           appState.currentModalFile = { name: path, path: path, content: data.content, is_pending: !!data.is_pending };
           $('modal-filename').textContent = path;
@@ -3151,7 +3625,9 @@
           }
           $('file-modal').classList.remove('hidden');
         }
-      } catch (err) {}
+      } catch (err) {
+        showToast('Failed to open file: ' + err.message, 'error');
+      }
     }
 
     function openFileEditor(path, event) {
@@ -3167,15 +3643,17 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: appState.currentModalFile.path, content: newContent }),
         });
+        const data = await res.json().catch(() => ({}));
         if (res.ok) {
           $('modal-edit-badge').classList.add('hidden');
           appState.currentModalFile.content = newContent;
           fetchFiles();
+          showToast(`Saved ${appState.currentModalFile.path}`, 'success');
         } else {
-          alert('Failed to save file');
+          showToast(data.detail || 'Failed to save file', 'error');
         }
       } catch (err) {
-        alert('Save error: ' + err.message);
+        showToast('Save error: ' + err.message, 'error');
       }
     }
 
@@ -3199,12 +3677,19 @@
       if (event) event.stopPropagation();
       try {
         const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.detail || `Unable to attach ${path}`, 'error');
+          return;
+        }
         if (data.content !== undefined) {
           appState.attachedFiles.push({ name: path, path: path, content: data.content });
           renderAttachments();
+          showToast(`Attached ${path}`, 'success');
         }
-      } catch (err) {}
+      } catch (err) {
+        showToast('Attach error: ' + err.message, 'error');
+      }
     }
 
     // File/Folder Creation, Renaming, Deleting
@@ -3218,7 +3703,10 @@
     async function submitCreateFile() {
       const path = $('new-file-path-input').value.trim();
       const content = $('new-file-content-input').value;
-      if (!path) return;
+      if (!path) {
+        showToast('Please enter a file path.', 'warning');
+        return;
+      }
       try {
         const res = await fetch('/api/file/create', {
           method: 'POST',
@@ -3227,13 +3715,14 @@
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to create file');
+          showToast(err.detail || 'Failed to create file', 'error');
           return;
         }
         $('create-file-modal').classList.add('hidden');
         fetchFiles();
+        showToast(`Created ${path}`, 'success');
       } catch (err) {
-        alert('File creation failed: ' + err.message);
+        showToast('File creation failed: ' + err.message, 'error');
       }
     }
 
@@ -3245,7 +3734,10 @@
 
     async function submitCreateDirectory() {
       const path = $('new-dir-path-input').value.trim();
-      if (!path) return;
+      if (!path) {
+        showToast('Please enter a directory path.', 'warning');
+        return;
+      }
       try {
         const res = await fetch('/api/directory/create', {
           method: 'POST',
@@ -3254,13 +3746,14 @@
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to create directory');
+          showToast(err.detail || 'Failed to create directory', 'error');
           return;
         }
         $('create-dir-modal').classList.add('hidden');
         fetchFiles();
+        showToast(`Created directory ${path}`, 'success');
       } catch (err) {
-        alert('Directory creation failed: ' + err.message);
+        showToast('Directory creation failed: ' + err.message, 'error');
       }
     }
 
@@ -3288,13 +3781,14 @@
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Rename failed');
+          showToast(err.detail || 'Rename failed', 'error');
           return;
         }
         $('rename-modal').classList.add('hidden');
         fetchFiles();
+        showToast(`Renamed to ${newPath}`, 'success');
       } catch (err) {
-        alert('Rename error: ' + err.message);
+        showToast('Rename error: ' + err.message, 'error');
       }
     }
 
@@ -3312,47 +3806,54 @@
         const res = await fetch(`/api/file?path=${encodeURIComponent(itemToDelete)}`, {
           method: 'DELETE',
         });
+        const data = await res.json().catch(() => ({}));
         if (res.ok) {
           $('delete-confirm-modal').classList.add('hidden');
           fetchFiles();
+          showToast(`Deleted ${itemToDelete}`, 'info');
         } else {
-          alert('Failed to delete item');
+          showToast(data.detail || 'Failed to delete item', 'error');
         }
       } catch (err) {
-        alert('Delete error: ' + err.message);
+        showToast('Delete error: ' + err.message, 'error');
       }
     }
 
     // Workspace Switcher Modal
     function openWorkspaceModal() {
+      setInlineModalError('workspace-modal-error', '');
       $('workspace-modal').classList.remove('hidden');
+      fetchStatus();
     }
 
     function closeWorkspaceModal() {
+      setInlineModalError('workspace-modal-error', '');
       $('workspace-modal').classList.add('hidden');
     }
 
     async function submitWorkspaceSwitch() {
       const path = $('workspace-path-input').value.trim();
-      if (!path) return;
+      setInlineModalError('workspace-modal-error', '');
+      if (!path) {
+        setInlineModalError('workspace-modal-error', 'Please enter a valid directory path.');
+        return;
+      }
+      const btn = $('btn-workspace-switch');
+      const oldText = btn ? btn.textContent : 'Switch';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Switching...';
+      }
       try {
-        const res = await fetch('/api/workspace/switch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: path }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to switch workspace directory.');
-          return;
+        const result = await switchWorkspace(path, { errorElId: 'workspace-modal-error' });
+        if (result && result.ok) {
+          closeWorkspaceModal();
         }
-        closeWorkspaceModal();
-        fetchStatus();
-        fetchProjects();
-        fetchFiles();
-        fetchSessions();
-      } catch (err) {
-        alert('Workspace switch error: ' + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
       }
     }
 
@@ -3771,38 +4272,98 @@
         if (isOffline) {
           dot.className = 'w-1.5 h-1.5 rounded-full bg-accent-emerald shadow-[0_0_6px_rgba(52,211,153,0.6)]';
           text.className = 'font-sans text-[11px] text-text-primary font-medium';
+          text.textContent = 'Offline Active';
           btn.title = 'Offline inference active (Ollama local) · Click to configure';
         } else {
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-600';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-accent-sky shadow-[0_0_6px_rgba(56,189,248,0.4)]';
           text.className = 'font-sans text-[11px] text-text-muted';
-          btn.title = 'Offline mode (Ollama local) · Click to configure';
+          text.textContent = 'Cloud Active';
+          btn.title = 'Inference mode · Cloud Cascade active (Groq / Gemini / Ollama) · Click to switch';
         }
       }
     }
 
     // Native Directory Picker & Project Creation
-    async function pickFolderNative() {
-      const btn = $('btn-native-pick');
+    async function invokeNativeFolderPicker(btnId, busyHtml, errorElId, guardExecuting = false) {
+      if (errorElId) setInlineModalError(errorElId, '');
+      if (guardExecuting && appState.isExecuting) {
+        const msg = 'Stop the active run before switching workspaces.';
+        if (errorElId) setInlineModalError(errorElId, msg);
+        showToast(msg, 'warning');
+        return null;
+      }
+      const btn = btnId ? $(btnId) : null;
       const oldHtml = btn ? btn.innerHTML : '';
-      if (btn) btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-xs"></i><span>Opening folder dialog...</span>';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = busyHtml;
+      }
       try {
         const res = await fetch('/api/workspace/pick-folder', { method: 'POST' });
-        const data = await res.json();
-        if (!data.canceled && data.path) {
-          $('workspace-path-input').value = data.path;
-          await submitWorkspaceSwitch();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          const msg = data.detail || data.error || 'Could not open folder picker.';
+          if (errorElId) setInlineModalError(errorElId, msg);
+          showToast(msg, 'error');
+          return null;
         }
+        return (!data.canceled && data.path) ? data.path : null;
       } catch (err) {
-        alert('Could not open folder picker: ' + err.message);
+        const msg = 'Could not open folder picker: ' + err.message;
+        if (errorElId) setInlineModalError(errorElId, msg);
+        showToast(msg, 'error');
+        return null;
       } finally {
-        if (btn) btn.innerHTML = oldHtml;
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = oldHtml;
+        }
+      }
+    }
+
+    async function pickFolderNative() {
+      const picked = await invokeNativeFolderPicker(
+        'btn-native-pick',
+        '<i class="fa-solid fa-circle-notch fa-spin text-xs"></i><span>Opening folder dialog...</span>',
+        'workspace-modal-error',
+        true,
+      );
+      if (picked) {
+        $('workspace-path-input').value = picked;
+        await submitWorkspaceSwitch();
+      }
+    }
+
+    async function pickAddProjectDirNative() {
+      const picked = await invokeNativeFolderPicker(
+        'btn-add-project-browse',
+        '<i class="fa-solid fa-circle-notch fa-spin text-xs"></i><span>Opening File Explorer...</span>',
+        'add-project-error',
+        true,
+      );
+      if (picked) {
+        $('add-project-path-input').value = picked;
+        await submitAddProject();
       }
     }
 
     function openCreateProjectModal() {
       closeAllModals();
+      setInlineModalError('create-project-error', '');
       $('create-project-modal').classList.remove('hidden');
-      const parentDefault = appState.workspaceRoot ? appState.workspaceRoot.split('\\').slice(0, -1).join('\\') : 'E:\\Aiver\\Projects';
+      let parentDefault = 'E:\\Aiver\\Projects';
+      if (appState.workspaceRoot) {
+        const sep = appState.workspaceRoot.includes('\\') ? '\\' : '/';
+        const parts = appState.workspaceRoot.split(/[\\/]+/).filter(Boolean);
+        if (parts.length > 1) {
+          parentDefault = parts.slice(0, -1).join(sep);
+          if (!appState.workspaceRoot.includes('\\') && appState.workspaceRoot.startsWith('/')) {
+            parentDefault = '/' + parentDefault;
+          }
+        } else {
+          parentDefault = appState.workspaceRoot;
+        }
+      }
       $('new-proj-parent-input').value = parentDefault;
       $('new-proj-name-input').value = '';
       $('new-proj-preview-dir').textContent = '—';
@@ -3821,22 +4382,35 @@
     }
 
     async function pickParentDirNative() {
-      try {
-        const res = await fetch('/api/workspace/pick-folder', { method: 'POST' });
-        const data = await res.json();
-        if (!data.canceled && data.path) {
-          $('new-proj-parent-input').value = data.path;
-          updateProjectPreview();
-        }
-      } catch (err) {}
+      const picked = await invokeNativeFolderPicker(
+        'btn-pick-parent-dir',
+        'Opening...',
+        'create-project-error',
+        false,
+      );
+      if (picked) {
+        $('new-proj-parent-input').value = picked;
+        updateProjectPreview();
+      }
     }
 
     async function submitCreateProject() {
       const parent = $('new-proj-parent-input').value.trim();
       const name = $('new-proj-name-input').value.trim();
+      setInlineModalError('create-project-error', '');
       if (!parent || !name) {
-        alert('Please specify both parent directory and project name.');
+        setInlineModalError('create-project-error', 'Please specify both parent directory and project name.');
         return;
+      }
+      if (appState.isExecuting) {
+        setInlineModalError('create-project-error', 'Stop the active run before creating and switching to a new project.');
+        return;
+      }
+      const btn = $('btn-submit-create-project');
+      const oldText = btn ? btn.textContent : 'Create & Open Project';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Creating...';
       }
       try {
         const res = await fetch('/api/projects/create', {
@@ -3844,53 +4418,174 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ parent_dir: parent, project_name: name, set_active: true }),
         });
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to create project.');
+          const msg = data.detail || 'Failed to create project.';
+          setInlineModalError('create-project-error', msg);
+          showToast(msg, 'error');
           return;
         }
+        resetWorkspaceScopedState();
+        const nextRoot = data.workspace_root || data.active_workspace;
+        const nextName = data.workspace_name || (data.project && data.project.name) || name;
+        if (nextRoot) appState.workspaceRoot = nextRoot;
+        if (nextName) {
+          appState.workspaceName = nextName;
+          if ($('header-ws-name')) $('header-ws-name').textContent = nextName;
+          if ($('capsule-ws-name')) $('capsule-ws-name').textContent = nextName;
+        }
+        appState.activeSessionId = 'session-1';
+        try { localStorage.setItem('torq_active_session_id', 'session-1'); } catch (e) {}
         $('create-project-modal').classList.add('hidden');
-        fetchStatus();
-        fetchProjects();
-        fetchFiles();
-        fetchSessions();
+        await Promise.all([fetchStatus(), fetchProjects(), fetchFiles(false)]);
+        await fetchSessions();
+        await loadSession('session-1');
+        showToast(`Created and opened project ${name}`, 'success');
       } catch (err) {
-        alert('Error creating project: ' + err.message);
+        const msg = 'Error creating project: ' + err.message;
+        setInlineModalError('create-project-error', msg);
+        showToast(msg, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
       }
     }
 
     // System Configuration Modal & Privacy Consent
-    async function openConfigModal() {
-      $('config-modal').classList.remove('hidden');
+    let configModalAbortController = null;
+    let configModalRequestSeq = 0;
+
+    async function openConfigModal(probe = false) {
+      const modal = $('config-modal');
+      const content = $('config-details-content');
+      modal.classList.remove('hidden');
+
+      if (configModalAbortController) {
+        configModalAbortController.abort();
+      }
+      const controller = new AbortController();
+      configModalAbortController = controller;
+      const reqSeq = ++configModalRequestSeq;
+      let timedOut = false;
+      const timeoutMs = probe ? 12000 : 10000;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+
+      content.innerHTML = `
+        <div class="p-4 bg-canvas rounded-xl border border-white/[0.06] flex items-center justify-between text-xs text-text-muted">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-circle-notch fa-spin text-accent-steel"></i>
+            <span>${probe ? 'Probing providers, workspace, and Docker health...' : 'Loading configuration & health diagnostics...'}</span>
+          </div>
+        </div>
+      `;
+
       try {
-        const res = await fetch('/api/status');
+        const res = await fetch(`/api/status${probe ? '?probe=true' : ''}`, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (reqSeq !== configModalRequestSeq) return;
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Server returned HTTP ${res.status}`);
+        }
         const data = await res.json();
+        if (reqSeq !== configModalRequestSeq) return;
+
+        const provs = data.providers || {};
         const provDetails = data.provider_details || {};
         const ollamaDetails = provDetails.ollama || {};
-        
-        $('config-details-content').innerHTML = `
+        const groqDetails = provDetails.groq || {};
+        const geminiDetails = provDetails.gemini || {};
+        const dsb = data.docker_sandbox || {};
+        const isDockerReady = !!dsb.available;
+        const statusColor = isDockerReady ? 'text-accent-emerald' : (dsb.status === 'starting' ? 'text-accent-amber' : 'text-accent-rose');
+        const wsHealth = data.workspace_health || {};
+        const apiHealth = data.api_health || {};
+        const limits = data.limits || {};
+        const watcherLive = !!(typeof workspaceEventSource !== 'undefined' && workspaceEventSource && workspaceEventSource.readyState === 1);
+        const providerOrderText = (data.provider_order && data.provider_order.length)
+          ? data.provider_order.map(p => String(p).charAt(0).toUpperCase() + String(p).slice(1)).join(' → ')
+          : 'Groq → Gemini → Ollama';
+        const modelsList = Array.isArray(data.models) ? data.models : [];
+
+        const renderProviderBadge = (configured, details, fallbackLabel) => {
+          if (!configured) {
+            return '<span class="text-text-muted font-mono">Not Configured</span>';
+          }
+          const st = String((details && details.status) || '').toLowerCase();
+          if (st === 'healthy' || st === 'reachable' || st === 'operational') {
+            return `<span class="text-accent-emerald font-semibold font-mono">${escapeHtml(st === 'healthy' ? 'Reachable' : st)}</span>`;
+          }
+          if (st === 'degraded' || st === 'unavailable' || st === 'error') {
+            return `<span class="text-accent-amber font-semibold font-mono">${escapeHtml(st)}</span>`;
+          }
+          return `<span class="text-accent-emerald font-semibold font-mono">${escapeHtml(fallbackLabel)}</span>`;
+        };
+
+        content.innerHTML = `
+          <div class="flex items-center justify-between text-[11px] text-text-muted px-0.5">
+            <span>API: <strong class="text-accent-emerald font-mono">${escapeHtml(apiHealth.status || 'healthy')}</strong> · v${escapeHtml(apiHealth.version || '0.1.0')}</span>
+            <button type="button" onclick="openConfigModal(true)" class="px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-text-primary transition flex items-center space-x-1">
+              <i class="fa-solid fa-arrows-rotate text-[10px]"></i>
+              <span>Refresh Health</span>
+            </button>
+          </div>
+
           <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-2">
             <div class="font-semibold text-text-primary flex items-center justify-between">
               <span>Inference Providers</span>
-              <span class="text-[10px] text-accent-steel font-mono">Order: Gemini → Groq → Ollama</span>
+              <span class="text-[10px] text-accent-steel font-mono">Order: ${escapeHtml(providerOrderText)}</span>
             </div>
             <div class="flex justify-between items-center text-xs">
-              <span class="text-text-muted">Gemini 3.8 Flash:</span>
-              <span class="${data.providers.gemini ? 'text-accent-emerald font-semibold' : 'text-text-muted'} font-mono">${data.providers.gemini ? 'Configured (Primary)' : 'Not Set'}</span>
+              <span class="text-text-muted">Groq API (Primary):</span>
+              ${renderProviderBadge(provs.groq, groqDetails, 'Configured')}
             </div>
             <div class="flex justify-between items-center text-xs">
-              <span class="text-text-muted">Groq API (Free fallback):</span>
-              <span class="${data.providers.groq ? 'text-accent-emerald font-semibold' : 'text-text-muted'} font-mono">${data.providers.groq ? 'Configured (Fallback)' : 'Not Set'}</span>
+              <span class="text-text-muted">Gemini API (Cloud):</span>
+              ${renderProviderBadge(provs.gemini, geminiDetails, 'Configured')}
             </div>
             <div class="flex justify-between items-center text-xs">
-              <span class="text-text-muted">Ollama Local (Offline fallback):</span>
-              <span class="${ollamaDetails.reachable ? 'text-accent-emerald font-semibold' : 'text-accent-rose'} font-mono">${ollamaDetails.reachable ? 'Operational (' + ollamaDetails.model + ')' : 'Offline (Run: ollama serve)'}</span>
+              <span class="text-text-muted">Ollama Local (Offline):</span>
+              <span class="${ollamaDetails.reachable ? 'text-accent-emerald font-semibold' : 'text-accent-rose'} font-mono">${ollamaDetails.reachable ? 'Operational (' + escapeHtml(ollamaDetails.model || 'qwen2.5-coder:7b') + ')' : 'Offline (Run: ollama serve)'}</span>
             </div>
+            ${modelsList.length > 0 ? `
+            <div class="pt-1.5 border-t border-white/[0.04] space-y-1">
+              <span class="text-[10px] text-text-muted uppercase tracking-wider">Enabled Models (${modelsList.length})</span>
+              <div class="grid grid-cols-2 gap-1 pt-0.5">
+                ${modelsList.map(m => {
+                  const mLabel = m.display_name || m.name || m.model || m.id || '';
+                  const mId = m.model || m.id || '';
+                  return `
+                  <div class="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.05] text-[10px] truncate" title="${escapeHtml(mId)}">
+                    <span class="text-text-primary font-medium">${escapeHtml(mLabel)}</span>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>` : ''}
           </div>
 
-          const dsb = data.docker_sandbox || {};
-          const isDockerReady = !!dsb.available;
-          const statusColor = isDockerReady ? 'text-accent-emerald' : (dsb.status === 'starting' ? 'text-accent-amber' : 'text-accent-rose');
+          <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-1.5">
+            <div class="font-semibold text-text-primary flex items-center justify-between">
+              <span>Workspace & Limits</span>
+              <span class="text-[10px] font-mono ${watcherLive ? 'text-accent-emerald' : 'text-text-muted'}">${watcherLive ? 'Watcher Live' : 'Watcher Idle'}</span>
+            </div>
+            <div class="flex justify-between items-center text-xs gap-2">
+              <span class="text-text-muted shrink-0">Active Path:</span>
+              <span class="font-mono text-[11px] text-slate-300 truncate" title="${escapeHtml(wsHealth.path || data.workspace_root || '')}">${escapeHtml(wsHealth.path || data.workspace_root || '—')}</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Workspace Access:</span>
+              <span class="font-mono text-[11px] ${wsHealth.accessible ? 'text-accent-emerald' : 'text-accent-rose'}">${wsHealth.accessible ? (wsHealth.writable ? 'Accessible & Writable' : 'Read-Only') : 'Inaccessible'}</span>
+            </div>
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-text-muted">Execution Limits:</span>
+              <span class="font-mono text-[11px] text-accent-steel">${escapeHtml(String(limits.max_agent_iterations || 25))} steps · ${escapeHtml(String(limits.model_request_timeout_seconds || 120))}s req · ${escapeHtml(String(limits.tool_timeout_seconds || 30))}s tool</span>
+            </div>
+          </div>
 
           <div class="p-3 bg-canvas rounded-xl border border-white/[0.06] space-y-2">
             <div class="font-semibold text-text-primary flex items-center justify-between">
@@ -3917,11 +4612,11 @@
             ${!isDockerReady ? `
             <div class="pt-2 flex items-center justify-between border-t border-white/[0.04]">
               <span class="text-[10px] text-text-muted">${escapeHtml(dsb.instruction || '')}</span>
-              <button onclick="startDockerDesktopUI(this)" class="px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Start Docker</button>
+              <button type="button" onclick="startDockerDesktopUI(this)" class="px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Start Docker</button>
             </div>` : `
             <div class="pt-2 flex items-center justify-between border-t border-white/[0.04]">
               <span class="text-[10px] text-accent-emerald">Isolated execution verified</span>
-              <button onclick="verifyDockerSandboxUI(this)" class="px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Verify Sandbox</button>
+              <button type="button" onclick="verifyDockerSandboxUI(this)" class="px-2.5 py-1 rounded bg-white/[0.08] hover:bg-white/[0.14] text-white text-[10px] transition">Verify Sandbox</button>
             </div>`}
           </div>
 
@@ -3932,7 +4627,7 @@
                 <span class="text-text-primary block">Cloud Inference Allowed:</span>
                 <span class="text-[10px] text-text-muted">Allows Gemini/Groq API calls</span>
               </div>
-              <button onclick="toggleCloudInference(${data.cloud_inference})" class="px-2.5 py-1 rounded-lg ${data.cloud_inference ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
+              <button type="button" onclick="toggleCloudInference(${!!data.cloud_inference})" class="px-2.5 py-1 rounded-lg ${data.cloud_inference ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
                 ${data.cloud_inference ? 'Enabled' : 'Disabled'}
               </button>
             </div>
@@ -3941,40 +4636,76 @@
                 <span class="text-text-primary block">Cloud Code Context Sharing:</span>
                 <span class="text-[10px] text-text-muted">When disabled, raw workspace code is never transmitted</span>
               </div>
-              <button onclick="toggleCloudCodeContext(${data.cloud_code_context})" class="px-2.5 py-1 rounded-lg ${data.cloud_code_context ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
+              <button type="button" onclick="toggleCloudCodeContext(${!!data.cloud_code_context})" class="px-2.5 py-1 rounded-lg ${data.cloud_code_context ? 'bg-accent-emerald/20 text-accent-emerald border border-accent-emerald/30' : 'bg-white/[0.06] text-text-muted border border-white/10'} text-[11px] font-mono transition">
                 ${data.cloud_code_context ? 'Enabled' : 'Disabled'}
               </button>
             </div>
           </div>
         `;
-      } catch (err) {}
+      } catch (err) {
+        clearTimeout(timeoutId);
+        if (err && err.name === 'AbortError' && !timedOut) {
+          return;
+        }
+        const errMsg = timedOut
+          ? 'Health check timed out after 10 seconds.'
+          : (err && err.message ? err.message : 'Unable to fetch system configuration.');
+        content.innerHTML = `
+          <div class="p-4 bg-canvas rounded-xl border border-accent-rose/30 space-y-3 text-xs">
+            <div class="flex items-start space-x-2 text-accent-rose">
+              <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+              <div>
+                <div class="font-semibold">Configuration & Health Unavailable</div>
+                <div class="text-[11px] text-text-secondary mt-0.5">${escapeHtml(errMsg)}</div>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button type="button" onclick="openConfigModal(true)" class="px-3 py-1.5 rounded-lg bg-white text-black font-semibold text-xs hover:bg-slate-200 transition">Retry</button>
+            </div>
+          </div>
+        `;
+      } finally {
+        if (configModalAbortController === controller) {
+          configModalAbortController = null;
+        }
+      }
     }
 
     async function toggleCloudInference(currentVal) {
       try {
-        await fetch('/api/settings/privacy', {
+        const res = await fetch('/api/settings/privacy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ allow_cloud_inference: !currentVal }),
         });
-        openConfigModal();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        openConfigModal(false);
         fetchStatus();
-      } catch (err) {}
+      } catch (err) {
+        showToast('Failed to update cloud inference setting: ' + err.message, 'error');
+      }
     }
 
     async function toggleCloudCodeContext(currentVal) {
       try {
-        await fetch('/api/settings/privacy', {
+        const res = await fetch('/api/settings/privacy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ allow_cloud_code_context: !currentVal }),
         });
-        openConfigModal();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        openConfigModal(false);
         fetchStatus();
-      } catch (err) {}
+      } catch (err) {
+        showToast('Failed to update context sharing setting: ' + err.message, 'error');
+      }
     }
 
     function closeConfigModal() {
+      if (configModalAbortController) {
+        configModalAbortController.abort();
+        configModalAbortController = null;
+      }
       $('config-modal').classList.add('hidden');
     }
 
@@ -3985,14 +4716,17 @@
         const data = await res.json();
         if (data.success) {
           if (btn) btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald mr-1"></i> Ready';
+          showToast('Docker Desktop started.', 'success');
         } else {
-          alert('Could not start Docker Desktop automatically. Please launch it manually from Windows Start Menu.');
+          showToast('Could not start Docker Desktop automatically. Please launch it manually from Windows Start Menu.', 'warning');
         }
       } catch (err) {
-        alert('Error starting Docker: ' + err.message);
+        showToast('Error starting Docker: ' + err.message, 'error');
       }
       setTimeout(() => {
-        openConfigModal();
+        if (!$('config-modal').classList.contains('hidden')) {
+          openConfigModal(false);
+        }
         fetchStatus();
       }, 1000);
     }
@@ -4004,12 +4738,13 @@
         const data = await res.json();
         if (data.success) {
           if (btn) btn.innerHTML = '<i class="fa-solid fa-check text-accent-emerald mr-1"></i> ' + escapeHtml(data.message);
+          showToast('Docker sandbox probe verified.', 'success');
         } else {
-          alert('Sandbox probe failed: ' + (data.message || 'unknown error'));
+          showToast('Sandbox probe failed: ' + (data.message || 'unknown error'), 'error');
           if (btn) btn.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-accent-rose mr-1"></i> Failed';
         }
       } catch (err) {
-        alert('Verification error: ' + err.message);
+        showToast('Verification error: ' + err.message, 'error');
       }
     }
 
@@ -4044,11 +4779,26 @@
         workspaceEventSource.onmessage = (e) => {
           try {
             const payload = JSON.parse(e.data);
-            if (payload && (payload.event === 'fs_changed' || payload.event === 'workspace_switched')) {
+            if (!payload) return;
+            if (payload.event === 'fs_changed') {
+              if (
+                payload.workspace_root &&
+                appState.workspaceRoot &&
+                normalizePathKey(payload.workspace_root) !== normalizePathKey(appState.workspaceRoot)
+              ) {
+                return;
+              }
               if (workspaceSyncTimeout) clearTimeout(workspaceSyncTimeout);
               workspaceSyncTimeout = setTimeout(() => {
                 fetchFiles(false);
-              }, 150);
+              }, 180);
+            } else if (payload.event === 'workspace_switched') {
+              if (workspaceSyncTimeout) clearTimeout(workspaceSyncTimeout);
+              workspaceSyncTimeout = setTimeout(() => {
+                fetchStatus();
+                fetchProjects();
+                fetchFiles(false);
+              }, 120);
             }
           } catch (err) {}
         };

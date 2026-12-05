@@ -15,7 +15,9 @@ from typing import Any
 
 from torq_code.config import ProviderName, Settings
 from torq_code.errors import (
+    ProviderAuthError,
     ProviderError,
+    ProviderQuotaError,
     ProviderUnavailableError,
     CloudConsentError,
     TorqError,
@@ -55,8 +57,10 @@ class ModelGateway:
         }
 
         # Run-level stickiness: once a provider is selected for a run,
-        # stick with it unless it fails
+        # stick with it unless it fails. Keyed per run_id when provided so
+        # concurrent tasks never leak stickiness across runs.
         self._sticky_provider: ProviderName | None = None
+        self._run_sticky: dict[str, ProviderName] = {}
 
         # Event log for provider switches
         self._switch_events: list[dict[str, str]] = []
@@ -75,23 +79,45 @@ class ModelGateway:
         """Check if a provider requires cloud consent."""
         return name in (ProviderName.GEMINI, ProviderName.GROQ)
 
-    def _check_cloud_consent(self, name: ProviderName) -> None:
+    def _check_cloud_consent(self, name: ProviderName, request: InferenceRequest | None = None) -> None:
         """Verify cloud inference is allowed before using a cloud provider."""
-        if self._is_cloud_provider(name) and not self._settings.allow_cloud_inference:
+        consent = (
+            request.allow_cloud_inference
+            if request is not None and request.allow_cloud_inference is not None
+            else self._settings.allow_cloud_inference
+        )
+        if self._is_cloud_provider(name) and not consent:
             raise CloudConsentError(
                 f"Cloud inference not enabled. Set ALLOW_CLOUD_INFERENCE=true "
                 f"to use {name.value}. Data sent to cloud providers may be used "
                 f"per their terms of service."
             )
 
-    def _get_ordered_providers(self) -> list[ProviderName]:
-        """Get providers in order, respecting stickiness and circuit breakers."""
-        order = list(self._settings.model_provider_order)
+    def _get_ordered_providers(self, request: InferenceRequest | None = None) -> list[ProviderName]:
+        """Get providers in order, respecting per-request order and concurrency-isolated stickiness."""
+        if request is not None and request.provider_order:
+            order: list[ProviderName] = []
+            for p_str in request.provider_order:
+                try:
+                    p_enum = ProviderName(p_str)
+                    if p_enum not in order:
+                        order.append(p_enum)
+                except ValueError:
+                    continue
+            if not order:
+                order = list(self._settings.model_provider_order)
+        else:
+            order = list(self._settings.model_provider_order)
 
-        # If we have a sticky provider, try it first
-        if self._sticky_provider and self._sticky_provider in order:
-            order.remove(self._sticky_provider)
-            order.insert(0, self._sticky_provider)
+        # Sticky provider scoped to run_id when supplied, else legacy instance stickiness
+        sticky = (
+            self._run_sticky.get(request.run_id)
+            if request is not None and request.run_id
+            else self._sticky_provider
+        )
+        if sticky and sticky in order:
+            order.remove(sticky)
+            order.insert(0, sticky)
 
         return order
 
@@ -99,14 +125,14 @@ class ModelGateway:
         """Route an inference request through the provider cascade.
 
         Implements:
-        - Run-level stickiness (§5.6)
-        - Circuit breaker checks
-        - Cloud consent checks
+        - Concurrency-safe run-level stickiness (§5.6)
+        - Persistent circuit breaker checks across tasks
+        - Per-request immutable cloud consent & provider order overrides
         - Bounded retry on retryable errors
         - Failover on eligible errors
         - Direct surfacing of non-failover errors
         """
-        providers = self._get_ordered_providers()
+        providers = self._get_ordered_providers(request)
 
         # If request explicitly specifies a preferred provider, prioritize it
         if request.provider:
@@ -154,15 +180,30 @@ class ModelGateway:
 
             # Check cloud consent
             try:
-                self._check_cloud_consent(provider_name)
+                self._check_cloud_consent(provider_name, request)
             except CloudConsentError:
                 logger.debug("Skipping %s: cloud consent not given", provider_name.value)
                 continue
 
+            # Adjust model ID if failover to a provider with a different model family
+            req_model = request.model
+            if req_model:
+                if provider_name == ProviderName.GROQ:
+                    if req_model not in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b"):
+                        req_model = self._settings.groq_model
+                elif provider_name == ProviderName.GEMINI:
+                    if not req_model.startswith("gemini"):
+                        req_model = self._settings.gemini_model
+                elif provider_name == ProviderName.OLLAMA:
+                    if req_model != self._settings.ollama_model and not req_model.startswith("qwen2.5"):
+                        req_model = self._settings.ollama_model
+
+            effective_request = request.model_copy(update={"model": req_model, "provider": provider_name.value})
+
             # Attempt the request with bounded retry
             try:
                 response = await self._attempt_with_retry(
-                    provider, breaker, request
+                    provider, breaker, effective_request
                 )
 
                 # Success — establish stickiness and record requested vs actual model identity
@@ -171,22 +212,31 @@ class ModelGateway:
 
                 if provider_name.value != primary_provider_name or (request.model and response.model != request.model):
                     response.fallback_used = True
-                    response.fallback_reason = (
-                        f"Failover from {primary_provider_name} ({primary_model}): {last_error or 'unavailable'}"
-                    )
-                else:
+                    if not response.fallback_reason:
+                        response.fallback_reason = (
+                            f"Failover from {primary_provider_name} ({primary_model}): {last_error or 'unavailable'}"
+                        )
+                elif not response.fallback_used:
                     response.fallback_used = False
                     response.fallback_reason = None
 
-                if self._sticky_provider != provider_name:
-                    from_name = self._sticky_provider.value if self._sticky_provider is not None else providers[0].value
+                prev_sticky = (
+                    self._run_sticky.get(request.run_id)
+                    if request.run_id
+                    else self._sticky_provider
+                )
+                if prev_sticky != provider_name:
+                    from_name = prev_sticky.value if prev_sticky is not None else providers[0].value
                     if from_name != provider_name.value:
                         self._switch_events.append({
                             "from": from_name,
                             "to": provider_name.value,
                             "reason": f"failover from {from_name}",
                         })
-                    self._sticky_provider = provider_name
+                    if request.run_id:
+                        self._run_sticky[request.run_id] = provider_name
+                    else:
+                        self._sticky_provider = provider_name
 
                 breaker.record_success()
                 return response
@@ -195,8 +245,8 @@ class ModelGateway:
                 last_error = e
                 classified = classify_error(e)
 
-                if classified.action == ErrorAction.SURFACE:
-                    # Non-failover error — do not try other providers
+                if classified.action == ErrorAction.SURFACE and (provider_name == primary_provider and request.provider):
+                    # Non-failover error on explicitly requested primary provider
                     raise
 
                 # Record failure in circuit breaker
@@ -238,7 +288,7 @@ class ModelGateway:
         request: InferenceRequest,
     ) -> InferenceResponse:
         """Attempt a request with bounded retry on retryable errors."""
-        max_retries = 2
+        max_retries = 3
         last_error: Exception | None = None
 
         for attempt in range(max_retries + 1):
@@ -248,10 +298,16 @@ class ModelGateway:
                 classified = classify_error(e)
 
                 if classified.action == ErrorAction.RETRY and attempt < max_retries:
-                    # Bounded retry with short backoff
-                    wait = min(2 ** attempt, 5)  # 1s, 2s max
-                    logger.debug(
-                        "Retrying %s (attempt %d/%d) after %ds: %s",
+                    # Bounded retry with backoff or explicit retry-after header
+                    retry_after = getattr(e, "retry_after_seconds", None)
+                    if retry_after and retry_after > 15.0:
+                        # Long quota lockout (e.g. daily limit exceeded) — do not sleep; failover to next provider immediately
+                        raise
+                    wait = retry_after if retry_after and retry_after > 0 else min(2 ** attempt, 5)
+                    if isinstance(e, ProviderQuotaError):
+                        wait = min(max(wait, 3.0), 10.0)  # Clamp retry wait between 3s and 10s
+                    logger.info(
+                        "Retrying %s (attempt %d/%d) after %.1fs: %s",
                         provider.name,
                         attempt + 1,
                         max_retries,
@@ -309,13 +365,29 @@ class ModelGateway:
             },
         }
 
+    def release_run(self, run_id: str) -> None:
+        """Clear run-scoped stickiness once a task completes without touching circuit breakers."""
+        self._run_sticky.pop(run_id, None)
+
     def reset_sticky(self) -> None:
         """Reset provider stickiness (e.g. for a new run)."""
         self._sticky_provider = None
+        self._run_sticky.clear()
 
     def reset_all(self) -> None:
         """Reset all state including circuit breakers."""
         self._sticky_provider = None
+        self._run_sticky.clear()
         self._switch_events.clear()
         for breaker in self._circuit_breakers.values():
             breaker.reset()
+
+    async def aclose(self) -> None:
+        """Close all underlying provider clients cleanly during shutdown."""
+        for provider in self._providers.values():
+            aclose_fn = getattr(provider, "aclose", None)
+            if callable(aclose_fn):
+                try:
+                    await aclose_fn()
+                except Exception:
+                    pass

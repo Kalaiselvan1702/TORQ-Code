@@ -275,3 +275,28 @@ def test_transparent_background_no_box_or_border():
     # Must be on workspace background directly
     assert "max-w-[1180px]" in card_html[:200]
 
+
+def test_locked_central_logo_with_circular_ambient_degeneration():
+    """Verify SVG logo sharpness, locked central pixel degeneration, and circular ambient ring."""
+    content = INDEX_HTML_PATH.read_text(encoding="utf-8")
+
+    # Sharp SVG brandmark aligned with canvas geometry
+    assert 'id="torq-processing-logo-svg"' in content
+    logo_svg = content.split('id="torq-processing-logo-svg"')[1].split("</svg>")[0]
+    assert 'shape-rendering="geometricPrecision"' in logo_svg
+    assert 'points="24,6 38,14 38,34 24,42 10,34 10,14"' in logo_svg
+    assert '<line x1="16" y1="18" x2="32" y2="18"' in logo_svg
+    assert '<line x1="24" y1="18" x2="24" y2="34"' in logo_svg
+    assert '<circle cx="32" cy="18" r="2.4" fill="#38BDF8"' in logo_svg
+
+    # Central logo sampling & locked original pixel kinematics remain unmodified
+    sample_body = content.split("sampleLogoParticles() {")[1].split("start() {")[0]
+    assert "const travelDist = 18 + ((idx * 17) % 24) + ((idx * 7) % 13);" in sample_body
+    assert "const detachStart = ((idx * 37) % 100) / 100.0 * 0.40;" in sample_body
+    assert "const returnStart = ((idx * 53) % 100) / 100.0 * 0.35;" in sample_body
+
+    # Surrounding white particles arranged in a uniform circle with synchronized degeneration
+    assert "const RING_COUNT = 16;" in sample_body
+    assert "const RING_RADIUS = 56;" in sample_body
+    assert "(2 * Math.PI * k) / RING_COUNT - Math.PI / 2" in sample_body
+    assert "rgba(244, 244, 245, 0.72)" in sample_body

@@ -1,3 +1,4 @@
+
 # Python
 __pycache__/
 *.py[cod]
@@ -21,29 +22,36 @@ ENV/
 *.swo
 *~
 
-# Secrets and local config
+# Secrets and local configuration
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.template
 
 # OS
 Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Test/Coverage
+# Test / Coverage
 .coverage
 htmlcov/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 
-# Docker
+# Logs
 *.log
 
 # TORQ runtime artifacts
+.torq/
 runs/
 artifacts/
-.torq/
+*.db
+*.sqlite
+*.sqlite3
 SampleTest*/
 *.bak
+
+# Local test workspace
+test_workspace/

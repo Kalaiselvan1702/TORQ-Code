@@ -355,7 +355,7 @@ def test_ui_api_models_four_options_order(tmp_path: Path) -> None:
         allow_cloud_inference=True,
     )
     app = create_ui_app(workspace_root=str(tmp_path), settings=settings)
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     res = client.get("/api/models")
     assert res.status_code == 200
@@ -389,7 +389,7 @@ def test_ui_api_models_select_qwen(tmp_path: Path) -> None:
     """Verify POST /api/models/select accepts Qwen selection."""
     settings = Settings(allow_cloud_inference=True)
     app = create_ui_app(workspace_root=str(tmp_path), settings=settings)
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     res = client.post(
         "/api/models/select",
@@ -414,7 +414,7 @@ def test_ui_api_task_dispatch_preserves_qwen_identity(tmp_path: Path) -> None:
         allow_cloud_inference=True,
     )
     app = create_ui_app(workspace_root=str(tmp_path), settings=settings)
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     mock_state = RunState(
         task="Create a hello world program",
@@ -472,7 +472,7 @@ async def test_concurrency_no_model_crossover(tmp_path: Path) -> None:
         allow_cloud_inference=True,
     )
     app = create_ui_app(workspace_root=str(tmp_path), settings=settings)
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     models_to_test = [
         ("groq", "openai/gpt-oss-120b", "groq_gpt_oss_120b"),

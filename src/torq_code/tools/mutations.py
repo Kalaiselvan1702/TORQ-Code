@@ -20,7 +20,10 @@ from typing import Any
 
 from torq_code.errors import ToolExecutionError, ToolPermissionError, WorkspaceError
 from torq_code.tools import PermissionCategory, ToolHandler, ToolMetadata, ToolResult
-from torq_code.workspace import resolve_safe_path, validate_workspace_access
+from torq_code.workspace import (
+    is_symlink_or_junction,
+    validate_workspace_write_access,
+)
 
 
 def generate_unified_diff(original: str, modified: str, file_name: str) -> str:
@@ -71,7 +74,7 @@ class CreateFileTool(ToolHandler):
             return ToolResult(success=False, output="", error="path is required")
 
         try:
-            target_path = resolve_safe_path(workspace_root, rel_path)
+            target_path = validate_workspace_write_access(workspace_root, rel_path)
 
             if target_path.exists():
                 return ToolResult(
@@ -80,8 +83,9 @@ class CreateFileTool(ToolHandler):
                     error=f"File '{rel_path}' already exists. Use 'write_file' or 'apply_patch' instead.",
                 )
 
-            # Ensure parent directories exist
+            # Ensure parent directories exist and re-verify before final write (TOCTOU guard)
             target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path = validate_workspace_write_access(workspace_root, rel_path)
             target_path.write_text(content, encoding="utf-8")
 
             return ToolResult(
@@ -127,13 +131,14 @@ class WriteFileTool(ToolHandler):
             return ToolResult(success=False, output="", error="path is required")
 
         try:
-            target_path = validate_workspace_access(workspace_root, rel_path)
+            target_path = validate_workspace_write_access(workspace_root, rel_path)
 
             original_content = ""
             if target_path.exists():
                 original_content = target_path.read_text(encoding="utf-8", errors="replace")
 
             target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path = validate_workspace_write_access(workspace_root, rel_path)
             target_path.write_text(content, encoding="utf-8")
 
             diff = generate_unified_diff(original_content, content, rel_path)
@@ -190,13 +195,12 @@ class ApplyPatchTool(ToolHandler):
             )
 
         try:
-            target_path = validate_workspace_access(workspace_root, rel_path)
-
+            target_path = validate_workspace_write_access(workspace_root, rel_path)
             if not target_path.exists():
                 return ToolResult(
                     success=False,
                     output="",
-                    error=f"File '{rel_path}' does not exist to patch.",
+                    error=f"File '{rel_path}' does not exist to patch. Use 'create_file' to create it first.",
                 )
 
             original = target_path.read_text(encoding="utf-8", errors="replace")
@@ -323,8 +327,8 @@ class RenameFileTool(ToolHandler):
             return ToolResult(success=False, output="", error="source_path and target_path are required.")
 
         try:
-            src = validate_workspace_access(workspace_root, src_rel)
-            dst = resolve_safe_path(workspace_root, dst_rel)
+            src = validate_workspace_write_access(workspace_root, src_rel)
+            dst = validate_workspace_write_access(workspace_root, dst_rel)
 
             if not src.exists():
                 return ToolResult(success=False, output="", error=f"Source path '{src_rel}' does not exist.")
@@ -371,8 +375,9 @@ class CreateDirectoryTool(ToolHandler):
             return ToolResult(success=False, output="", error="path is required.")
 
         try:
-            target = resolve_safe_path(workspace_root, rel_path)
+            target = validate_workspace_write_access(workspace_root, rel_path)
             target.mkdir(parents=True, exist_ok=True)
+            target = validate_workspace_write_access(workspace_root, rel_path)
             return ToolResult(
                 success=True,
                 output=f"Successfully created directory '{rel_path}'.",
@@ -394,8 +399,8 @@ def _handle_remove_readonly(func, path, exc_info):
 def _is_protected_path(rel_path: str) -> bool:
     """Check if the path targets protected metadata or environment directories."""
     norm = rel_path.strip().replace("\\", "/").strip("/")
-    parts = norm.split("/")
-    protected = {".torq", ".git", ".venv", ".env"}
+    parts = [p.lower() for p in norm.split("/") if p]
+    protected = {".torq", ".git", ".venv", ".env", ".torq_meta"}
     return any(p in protected for p in parts)
 
 
@@ -437,7 +442,7 @@ class DeleteFileTool(ToolHandler):
             return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
 
         try:
-            target = validate_workspace_access(workspace_root, rel_path)
+            target = validate_workspace_write_access(workspace_root, rel_path)
             if not target.exists():
                 return ToolResult(success=False, output="", error=f"Path '{rel_path}' does not exist.")
 
@@ -506,7 +511,7 @@ class DeleteDirectoryTool(ToolHandler):
             return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
 
         try:
-            target = validate_workspace_access(workspace_root, rel_path)
+            target = validate_workspace_write_access(workspace_root, rel_path)
             if not target.exists():
                 return ToolResult(success=False, output="", error=f"Directory '{rel_path}' does not exist.")
 
@@ -576,7 +581,7 @@ class DeleteDirectoryRecursiveTool(ToolHandler):
             return ToolResult(success=False, output="", error=f"Cannot delete protected path '{rel_path}'.")
 
         try:
-            target = validate_workspace_access(workspace_root, rel_path)
+            target = validate_workspace_write_access(workspace_root, rel_path)
             if not target.exists():
                 return ToolResult(success=False, output="", error=f"Path '{rel_path}' does not exist.")
 
@@ -598,7 +603,8 @@ class DeleteDirectoryRecursiveTool(ToolHandler):
                 preserved_count = 0
                 deleted_count = 0
 
-                for root, dirs, files in os.walk(target, topdown=False):
+                for root, dirs, files in os.walk(target, topdown=False, followlinks=False):
+                    dirs[:] = [d for d in dirs if not is_symlink_or_junction(Path(root) / d)]
                     for f in files:
                         file_path = Path(root) / f
                         rel_file = str(file_path.relative_to(target)).replace("\\", "/")

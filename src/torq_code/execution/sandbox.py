@@ -18,10 +18,10 @@ import difflib
 import logging
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -31,11 +31,13 @@ from torq_code.execution.contracts import (
     SandboxResult,
     SandboxStatus,
 )
+from torq_code.execution.process import get_async_subprocess_kwargs
 from torq_code.workspace import is_binary_file, is_excluded_dir, is_secret_path
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SANDBOX_IMAGE = "torq-sandbox:latest"
+MAX_SANDBOX_OUTPUT_BYTES = 262_144  # 256 KB per stream
 
 
 class DockerSandboxManager:
@@ -45,22 +47,97 @@ class DockerSandboxManager:
         self.sandbox_image = sandbox_image
 
     async def is_docker_available(self) -> bool:
-        """Check if Docker daemon is running and reachable."""
+        """Check if Docker daemon is running and an approved non-root sandbox image is ready."""
         try:
             from torq_code.execution.docker_manager import DockerHealthManager
-            health = await DockerHealthManager.get_instance(self.sandbox_image).check_health()
+
+            health_mgr = DockerHealthManager.get_instance(self.sandbox_image)
+            health = await health_mgr.check_health()
+            if health.get("running") and health.get("status") == "image_missing":
+                ensured = await health_mgr.ensure_sandbox_image(auto_build=True)
+                if ensured.get("valid"):
+                    health = await health_mgr.check_health(force_refresh=True)
             return bool(health.get("available"))
         except Exception:
             return False
 
+    def build_docker_run_command(
+        self,
+        *,
+        docker_bin: str,
+        container_name: str,
+        image: str,
+        snapshot_dir: Path,
+        request: SandboxJobRequest,
+    ) -> list[str]:
+        """Build hardened, least-privilege `docker run` CLI arguments."""
+        docker_cmd: list[str] = [
+            docker_bin, "run",
+            "--rm",
+            "-i",
+            "--name", container_name,
+            "--read-only",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--user", "1000:1000",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
+            "--network", "none" if request.network_disabled else "bridge",
+            "--memory", request.memory_limit,
+            f"--cpus={request.cpus_limit}",
+            f"--pids-limit={request.pids_limit}",
+            "-v", f"{snapshot_dir}:/workspace:rw",
+            "-w", "/workspace",
+        ]
+
+        env_vars = dict(request.environment_variables)
+        env_vars.setdefault("PYTHONPATH", "/workspace")
+        env_vars.setdefault("TMPDIR", "/tmp")
+        env_vars.setdefault("HOME", "/tmp")
+
+        for k, v in env_vars.items():
+            docker_cmd.extend(["-e", f"{k}={v}"])
+
+        docker_cmd.append(image)
+        docker_cmd.extend(request.command)
+        return docker_cmd
+
+    @staticmethod
+    async def _force_remove_container(docker_bin: str, container_name: str) -> None:
+        """Forcefully kill and remove a named container so timed-out/cancelled jobs never orphan."""
+        try:
+            async_kwargs = get_async_subprocess_kwargs()
+            rm_proc = await asyncio.create_subprocess_exec(
+                docker_bin, "rm", "-f", container_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                **async_kwargs,
+            )
+            await asyncio.wait_for(rm_proc.communicate(), timeout=5.0)
+        except Exception as e:
+            logger.debug("Container cleanup for %s finished/ignored: %s", container_name, e)
+
+    @staticmethod
+    def _truncate_stream(raw: bytes, max_bytes: int = MAX_SANDBOX_OUTPUT_BYTES) -> tuple[str, bool]:
+        """Decode container output stream while capping memory/context growth."""
+        truncated = len(raw) > max_bytes
+        if truncated:
+            raw = raw[:max_bytes]
+        text = raw.decode("utf-8", errors="replace")
+        if truncated:
+            text += "\n... [output truncated]"
+        return text, truncated
+
     def create_workspace_snapshot(self, workspace_root: str) -> Path:
-        """Create an ephemeral snapshot of the workspace, excluding secrets and caches."""
+        """Create an ephemeral snapshot of the workspace, excluding secrets, binaries, and symlinks."""
         src_root = Path(workspace_root).resolve()
         temp_dir = Path(tempfile.mkdtemp(prefix="torq_sandbox_"))
 
-        for root, dirs, files in os.walk(src_root):
-            # Prune excluded directories
-            dirs[:] = [d for d in dirs if not is_excluded_dir(d)]
+        for root, dirs, files in os.walk(src_root, followlinks=False):
+            # Prune excluded directories and symlinks/junctions
+            dirs[:] = [
+                d for d in dirs
+                if not is_excluded_dir(d) and not (Path(root) / d).is_symlink()
+            ]
 
             rel_root = Path(root).relative_to(src_root)
             dest_dir = temp_dir / rel_root
@@ -68,8 +145,8 @@ class DockerSandboxManager:
 
             for f in files:
                 file_path = Path(root) / f
-                # Skip secrets and raw binaries
-                if is_secret_path(file_path) or is_binary_file(file_path):
+                # Skip symlinks/junctions, secrets, and raw binaries
+                if file_path.is_symlink() or is_secret_path(file_path) or is_binary_file(file_path):
                     continue
                 shutil.copy2(file_path, dest_dir / f)
 
@@ -120,51 +197,50 @@ class DockerSandboxManager:
             )
 
         from torq_code.execution.docker_manager import DockerHealthManager
-        health = await DockerHealthManager.get_instance(self.sandbox_image).check_health()
+        health_mgr = DockerHealthManager.get_instance(self.sandbox_image)
+        health = await health_mgr.check_health()
         docker_bin = DockerHealthManager.find_docker_executable() or "docker"
-        effective_image = health.get("image", self.sandbox_image)
+
+        if not health.get("available"):
+            if health.get("running"):
+                ensured = await health_mgr.ensure_sandbox_image(auto_build=True)
+                if not ensured.get("valid"):
+                    raise SandboxNotAvailableError(
+                        str(ensured.get("reason") or f"Sandbox image '{self.sandbox_image}' failed validation.")
+                    )
+                effective_image = str(ensured.get("image") or self.sandbox_image)
+            else:
+                raise SandboxNotAvailableError(
+                    str(health.get("message") or f"Sandbox image '{self.sandbox_image}' is not available.")
+                )
+        else:
+            effective_image = str(health.get("image") or self.sandbox_image)
 
         orig_root = Path(request.workspace_root).resolve()
         snapshot_dir = self.create_workspace_snapshot(str(orig_root))
+        container_name = f"torq-sbx-{uuid.uuid4().hex[:12]}"
+        container_started = False
 
         start_time = time.monotonic()
         try:
-            # Prepare Docker run arguments
-            docker_cmd: list[str] = [
-                docker_bin, "run",
-                "--rm",
-                "-i",
-                "--network", "none" if request.network_disabled else "bridge",
-                "--memory", request.memory_limit,
-                f"--cpus={request.cpus_limit}",
-                f"--pids-limit={request.pids_limit}",
-                "--security-opt", "no-new-privileges",
-                "-v", f"{snapshot_dir}:/workspace:rw",
-                "-w", "/workspace",
-            ]
+            docker_cmd = self.build_docker_run_command(
+                docker_bin=docker_bin,
+                container_name=container_name,
+                image=effective_image,
+                snapshot_dir=snapshot_dir,
+                request=request,
+            )
 
-            # Append scrubbed environment variables with default PYTHONPATH=/workspace
-            env_vars = dict(request.environment_variables)
-            if "PYTHONPATH" not in env_vars:
-                env_vars["PYTHONPATH"] = "/workspace"
+            logger.info("Spawning hardened sandbox container %s (%s)", container_name, effective_image)
 
-            for k, v in env_vars.items():
-                docker_cmd.extend(["-e", f"{k}={v}"])
-
-            # Sandbox image and command
-            docker_cmd.append(effective_image)
-            docker_cmd.extend(request.command)
-
-            logger.info("Spawning sandbox container: %s", " ".join(docker_cmd[:6]))
-
-            # Execute subprocess with timeout
-            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            async_kwargs = get_async_subprocess_kwargs()
             proc = await asyncio.create_subprocess_exec(
                 *docker_cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                creationflags=flags,
+                **async_kwargs,
             )
+            container_started = True
 
             try:
                 stdout_data, stderr_data = await asyncio.wait_for(
@@ -176,20 +252,30 @@ class DockerSandboxManager:
                 timed_out = True
                 try:
                     proc.kill()
-                    await proc.communicate()
                 except Exception:
                     pass
-                stdout_data, stderr_data = b"", b"Execution timed out."
+                await self._force_remove_container(docker_bin, container_name)
+                try:
+                    partial_out, partial_err = await asyncio.wait_for(proc.communicate(), timeout=2.0)
+                except Exception:
+                    partial_out, partial_err = b"", b""
+                stdout_data = partial_out
+                stderr_data = partial_err or b"Execution timed out and container was forcefully terminated."
+            except asyncio.CancelledError:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                await self._force_remove_container(docker_bin, container_name)
+                raise
 
             duration_ms = (time.monotonic() - start_time) * 1000
-            stdout_str = stdout_data.decode("utf-8", errors="replace")
-            stderr_str = stderr_data.decode("utf-8", errors="replace")
+            stdout_str, out_trunc = self._truncate_stream(stdout_data)
+            stderr_str, err_trunc = self._truncate_stream(stderr_data)
 
-            # Check exit code
-            exit_code = proc.returncode if not timed_out else 124
+            exit_code = 124 if timed_out else proc.returncode
             oom_killed = exit_code == 137 and "killed" in stderr_str.lower()
 
-            # Status determination
             if timed_out:
                 status = SandboxStatus.TIMEOUT
             elif oom_killed:
@@ -199,7 +285,6 @@ class DockerSandboxManager:
             else:
                 status = SandboxStatus.FAILED
 
-            # Calculate reviewable diff before discarding snapshot
             diff = self.calculate_snapshot_diff(orig_root, snapshot_dir)
 
             return SandboxResult(
@@ -210,12 +295,14 @@ class DockerSandboxManager:
                 duration_ms=duration_ms,
                 timed_out=timed_out,
                 oom_killed=oom_killed,
+                truncated=out_trunc or err_trunc,
                 diff=diff if diff else None,
             )
 
         finally:
-            # Guaranteed cleanup of disposable snapshot directory
+            if container_started:
+                await self._force_remove_container(docker_bin, container_name)
             try:
                 shutil.rmtree(snapshot_dir, ignore_errors=True)
             except Exception as e:
-                logger.warning("Failed to clean up sandbox snapshot %s: %e", snapshot_dir, e)
+                logger.warning("Failed to clean up sandbox snapshot %s: %s", snapshot_dir, e)

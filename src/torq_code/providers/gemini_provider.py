@@ -6,8 +6,11 @@ SDK types. Uses native function-calling where supported.
 
 from __future__ import annotations
 
-import time
+import asyncio
+import base64
 import logging
+import time
+import uuid
 from typing import Any
 
 from torq_code.config import Settings, ThinkingLevel
@@ -93,8 +96,15 @@ class GeminiProvider(BaseProvider):
         return declarations
 
     def _build_contents(self, request: InferenceRequest) -> list[dict[str, Any]]:
-        """Convert normalized messages to Gemini content format."""
+        """Convert normalized messages to Gemini content format.
+
+        Preserves thought_signature on function_call parts (required by Gemini 3+)
+        and maps tool_call_id back to the original function name for function_response.
+        Consecutive TOOL messages are grouped into a single user turn to match
+        parallel function calls 1:1.
+        """
         contents: list[dict[str, Any]] = []
+        call_id_to_name: dict[str, str] = {}
 
         for msg in request.messages:
             if msg.role == MessageRole.SYSTEM:
@@ -108,24 +118,42 @@ class GeminiProvider(BaseProvider):
                     parts.append({"text": msg.content})
                 if msg.tool_calls:
                     for tc in msg.tool_calls:
-                        parts.append({
+                        if tc.call_id:
+                            call_id_to_name[tc.call_id] = tc.name
+                        fc_part: dict[str, Any] = {
                             "function_call": {
                                 "name": tc.name,
                                 "args": tc.arguments,
                             }
-                        })
+                        }
+                        if tc.thought_signature:
+                            try:
+                                fc_part["thought_signature"] = base64.b64decode(tc.thought_signature)
+                            except Exception:
+                                fc_part["thought_signature"] = tc.thought_signature
+                        else:
+                            # Allow cross-provider failover into Gemini when earlier calls came from Groq/Ollama
+                            fc_part["thought_signature"] = b"skip_thought_signature_validator"
+                        parts.append(fc_part)
                 if parts:
                     contents.append({"role": "model", "parts": parts})
             elif msg.role == MessageRole.TOOL:
-                contents.append({
-                    "role": "user",
-                    "parts": [{
-                        "function_response": {
-                            "name": msg.tool_call_id or "unknown",
-                            "response": {"result": msg.content or ""},
-                        }
-                    }],
-                })
+                func_name = call_id_to_name.get(msg.tool_call_id or "", msg.tool_call_id or "unknown")
+                resp_part = {
+                    "function_response": {
+                        "name": func_name,
+                        "response": {"result": msg.content or ""},
+                    }
+                }
+                if contents and contents[-1].get("role") == "user" and any(
+                    "function_response" in p for p in contents[-1].get("parts", [])
+                ):
+                    contents[-1]["parts"].append(resp_part)
+                else:
+                    contents.append({
+                        "role": "user",
+                        "parts": [resp_part],
+                    })
 
         return contents
 
@@ -147,8 +175,15 @@ class GeminiProvider(BaseProvider):
             config["max_output_tokens"] = request.max_tokens
 
         # Apply thinking level
+        budget_map = {
+            "LOW": 1024,
+            "MEDIUM": 2048,
+            "HIGH": 4096,
+        }
         thinking_level = request.thinking_level or self._thinking_level.value
-        if thinking_level in ("LOW", "MEDIUM", "HIGH"):
+        if isinstance(thinking_level, str) and thinking_level.upper() in budget_map:
+            config["thinking_config"] = {"thinking_budget": budget_map[thinking_level.upper()]}
+        elif isinstance(thinking_level, int):
             config["thinking_config"] = {"thinking_budget": thinking_level}
 
         return config
@@ -166,10 +201,11 @@ class GeminiProvider(BaseProvider):
             contents = self._build_contents(request)
             system_instruction = self._get_system_instruction(request)
             gen_config = self._build_config(request)
+            target_model = (request.model or "").strip() or self._model_id
 
             # Prepare kwargs
             kwargs: dict[str, Any] = {
-                "model": self._model_id,
+                "model": target_model,
                 "contents": contents,
             }
             if system_instruction:
@@ -197,12 +233,15 @@ class GeminiProvider(BaseProvider):
                         ])],
                     )
 
-            # Make the API call
-            response = await client.aio.models.generate_content(**kwargs)
+            # Make the API call with timeout
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(**kwargs),
+                timeout=self._settings.model_request_timeout_seconds,
+            )
 
             latency_ms = (time.monotonic() - start) * 1000
 
-            return self._normalize_response(response, latency_ms)
+            return self._normalize_response(response, latency_ms, model_id=target_model)
 
         except ProviderUnavailableError:
             raise
@@ -210,7 +249,12 @@ class GeminiProvider(BaseProvider):
             latency_ms = (time.monotonic() - start) * 1000
             return self._classify_and_raise(e, latency_ms)
 
-    def _normalize_response(self, response: Any, latency_ms: float) -> InferenceResponse:
+    def _normalize_response(
+        self,
+        response: Any,
+        latency_ms: float,
+        model_id: str | None = None,
+    ) -> InferenceResponse:
         """Convert Gemini response to normalized InferenceResponse."""
         tool_calls: list[ToolCallRequest] = []
         text_parts: list[str] = []
@@ -222,9 +266,18 @@ class GeminiProvider(BaseProvider):
                 for part in candidate.content.parts:
                     if hasattr(part, "function_call") and part.function_call:
                         fc = part.function_call
+                        ts = getattr(part, "thought_signature", None)
+                        ts_b64: str | None = None
+                        if isinstance(ts, (bytes, bytearray)):
+                            ts_b64 = base64.b64encode(bytes(ts)).decode("ascii")
+                        elif isinstance(ts, str) and ts:
+                            ts_b64 = ts
+                        fc_id = getattr(fc, "id", None) or f"fc_{uuid.uuid4().hex[:8]}"
                         tool_calls.append(ToolCallRequest(
+                            call_id=fc_id,
                             name=fc.name,
                             arguments=dict(fc.args) if fc.args else {},
+                            thought_signature=ts_b64,
                         ))
                     elif hasattr(part, "text") and part.text:
                         # Skip thinking text if present
@@ -256,7 +309,7 @@ class GeminiProvider(BaseProvider):
 
         return InferenceResponse(
             provider=self.name,
-            model=self._model_id,
+            model=model_id or self._model_id,
             kind=kind,
             tool_calls=tool_calls,
             text="\n".join(text_parts) if text_parts else None,
@@ -270,8 +323,26 @@ class GeminiProvider(BaseProvider):
         error_str = str(error).lower()
         error_type = type(error).__name__
 
-        # Check for specific error types
-        if "invalid" in error_str and ("key" in error_str or "api" in error_str):
+        # Check for quota / rate limits first to avoid misclassifying advisory text
+        if "429" in error_str or "quota" in error_str or "rate" in error_str or "resource_exhausted" in error_str or "exhausted" in error_str:
+            # Try to extract retry-after
+            retry_after: float | None = None
+            if "retry" in error_str:
+                import re
+                match = re.search(r"retry.*?(\d+(?:\.\d+)?)", error_str)
+                if match:
+                    try:
+                        retry_after = float(match.group(1))
+                    except Exception:
+                        pass
+            raise ProviderQuotaError(
+                f"Gemini quota/rate limit: {error_type}",
+                provider=self.name,
+                retry_after_seconds=retry_after,
+            )
+
+        # Check for authentication / permission errors
+        if "invalid" in error_str and ("api_key" in error_str or "api key" in error_str):
             raise ProviderAuthError(
                 f"Gemini authentication failed: {error_type}",
                 provider=self.name,
@@ -281,21 +352,6 @@ class GeminiProvider(BaseProvider):
             raise ProviderAuthError(
                 f"Gemini auth error: {error_type}",
                 provider=self.name,
-            )
-
-        if "429" in error_str or "quota" in error_str or "rate" in error_str:
-            # Try to extract retry-after
-            retry_after: float | None = None
-            if "retry" in error_str:
-                # Simple extraction — refine if needed
-                import re
-                match = re.search(r"retry.after[:\s]*(\d+)", error_str)
-                if match:
-                    retry_after = float(match.group(1))
-            raise ProviderQuotaError(
-                f"Gemini quota/rate limit: {error_type}",
-                provider=self.name,
-                retry_after_seconds=retry_after,
             )
 
         if "safety" in error_str or "blocked" in error_str or "harmful" in error_str:
@@ -358,3 +414,16 @@ class GeminiProvider(BaseProvider):
         except Exception as e:
             logger.debug("Gemini health check failed: %s", e)
             return ProviderHealth.UNAVAILABLE
+
+    async def aclose(self) -> None:
+        """Close cached Gemini async/sync client resources cleanly on shutdown."""
+        if self._client is not None:
+            try:
+                aio = getattr(self._client, "aio", None)
+                if aio is not None and hasattr(aio, "aclose"):
+                    await aio.aclose()
+                elif hasattr(self._client, "close"):
+                    self._client.close()
+            except Exception:
+                pass
+            self._client = None

@@ -54,6 +54,9 @@ class InferenceRequest(BaseModel):
     thinking_level: str | None = None  # provider-specific, e.g. "MEDIUM" for Gemini
     model: str | None = None  # Specific model ID requested
     provider: str | None = None  # Specific provider requested
+    provider_order: list[str] | None = None  # Immutable per-request failover cascade override
+    allow_cloud_inference: bool | None = None  # Immutable per-request cloud consent override
+    run_id: str | None = None  # Run identifier for concurrency-isolated stickiness
 
 
 # ── Response Contracts ─────────────────────────────────────────────
@@ -74,6 +77,7 @@ class ToolCallRequest(BaseModel):
     call_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    thought_signature: str | None = None  # Base64-encoded provider thought signature (e.g. Gemini 3)
 
 
 class TokenUsage(BaseModel):

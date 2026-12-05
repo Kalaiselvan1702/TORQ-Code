@@ -19,6 +19,8 @@ from typing import Any, Optional
 
 import httpx
 
+from torq_code.execution.process import popen_safe
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
@@ -41,6 +43,7 @@ class OllamaRuntimeManager:
         self.started_by_torq = False
         self._process: Optional[subprocess.Popen] = None
         self._lock = asyncio.Lock()
+        self._spawn_lock = threading.Lock()
         self.last_startup_error: Optional[str] = None
 
     @classmethod
@@ -158,39 +161,36 @@ class OllamaRuntimeManager:
         return self.is_model_installed_in_list(model_name, installed)
 
     def start_background_process(self) -> tuple[bool, str]:
-        """Spawn `ollama serve` as an invisible background process."""
-        exe = self.find_ollama_executable()
-        if not exe:
-            err = "Ollama executable not found on system PATH or default installation directory."
-            self.last_startup_error = err
-            return False, err
+        """Spawn `ollama serve` as an invisible background process without duplicating live instances."""
+        with self._spawn_lock:
+            if self._process and self._process.poll() is None:
+                return True, f"Reusing active Ollama process PID {self._process.pid}."
+            if self.is_server_reachable_sync(timeout=0.4):
+                return True, "Reusing existing reachable Ollama service."
 
-        # Setup flags to completely suppress terminal window and detach on Windows
-        creationflags = 0
-        if sys.platform == "win32":
-            # CREATE_NO_WINDOW (0x08000000) | DETACHED_PROCESS (0x00000008)
-            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            detached_process = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-            creationflags = create_no_window | detached_process
+            exe = self.find_ollama_executable()
+            if not exe:
+                err = "Ollama executable not found on system PATH or default installation directory."
+                self.last_startup_error = err
+                return False, err
 
-        try:
-            logger.info("Spawning background Ollama service: %s serve", exe)
-            self._process = subprocess.Popen(
-                [exe, "serve"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                creationflags=creationflags,
-                close_fds=True if sys.platform != "win32" else False,
-            )
-            self.started_by_torq = True
-            self.last_startup_error = None
-            return True, f"Started Ollama process PID {self._process.pid}."
-        except Exception as e:
-            err = f"Failed to launch Ollama process: {e}"
-            self.last_startup_error = err
-            logger.error(err)
-            return False, err
+            try:
+                logger.info("Spawning background Ollama service: %s serve", exe)
+                self._process = popen_safe(
+                    [exe, "serve"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
+                    detached=True,
+                )
+                self.started_by_torq = True
+                self.last_startup_error = None
+                return True, f"Started Ollama process PID {self._process.pid}."
+            except Exception as e:
+                err = f"Failed to launch Ollama process: {e}"
+                self.last_startup_error = err
+                logger.error(err)
+                return False, err
 
     def ensure_running_sync(self, timeout: Optional[float] = None) -> tuple[bool, str]:
         """Synchronous version for CLI startup to ensure Ollama is running."""

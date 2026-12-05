@@ -14,7 +14,7 @@ from torq_code.ui.app import create_ui_app
 def test_client(tmp_path):
     (tmp_path / "hello.py").write_text("print('hello')", encoding="utf-8")
     app = create_ui_app(workspace_root=str(tmp_path), settings=Settings())
-    return TestClient(app)
+    return TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
 
 def test_ui_index_html(test_client):

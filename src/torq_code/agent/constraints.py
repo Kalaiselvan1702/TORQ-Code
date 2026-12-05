@@ -33,6 +33,7 @@ class TaskConstraints(BaseModel):
     allow_file_creation: bool = True
     allow_file_deletion: bool = True
     explicit_deletions: list[str] = Field(default_factory=list)
+    protected_deletions: list[str] = Field(default_factory=list)
     permitted_operations: list[str] = Field(default_factory=list)
     prohibited_operations: list[str] = Field(default_factory=list)
     reference_attachments: list[str] = Field(default_factory=list)
@@ -51,15 +52,24 @@ class TaskConstraints(BaseModel):
             lines.append("  You MUST focus modifications strictly on these files. Do NOT touch unrelated files.")
 
         if not self.allow_file_creation:
-            lines.append(
-                "- File Creation: STRICTLY PROHIBITED. You must NOT call `create_file` or create any new files, "
-                "packages, test directories, or documentation. Use `edit_file` or `apply_patch` on existing files only."
-            )
+            if self.target_files:
+                lines.append(
+                    f"- File Creation: Restricted strictly to the target files ({', '.join(self.target_files)}). "
+                    "You must NOT create any additional files, helper scripts, test files, or folders. "
+                    "If a target file does not exist yet, initialize it using `create_file`. If it exists, update it using `edit_file`."
+                )
+            else:
+                lines.append(
+                    "- File Creation: STRICTLY PROHIBITED. You must NOT call `create_file` or create any new files, "
+                    "packages, test directories, or documentation. Use `edit_file` or `apply_patch` on existing files only."
+                )
         else:
             lines.append("- File Creation: Permitted only where strictly necessary for task completion.")
 
         if self.explicit_deletions:
             lines.append(f"- Explicit Deletions Requested: {', '.join(self.explicit_deletions)}")
+        if self.protected_deletions:
+            lines.append(f"- Protected From Deletion: {', '.join(self.protected_deletions)} (NEVER DELETE)")
         elif not self.allow_file_deletion:
             lines.append("- File Deletion: PROHIBITED. Do not delete files or directories.")
 
@@ -88,11 +98,20 @@ class TaskConstraints(BaseModel):
         # 1. Enforce file creation prohibition
         if tool_name in ("create_file", "create_directory"):
             if not self.allow_file_creation:
-                return (
-                    False,
-                    f"CONSTRAINT VIOLATION: File creation is strictly prohibited for this task by user constraints "
-                    f"('Do not create any additional files'). You must only modify existing target files: {self.target_files}"
+                # If tool is create_file and the target is explicitly in self.target_files, allow creating the target file!
+                is_target_file = (
+                    tool_name == "create_file"
+                    and any(
+                        canonical_target == tf or Path(canonical_target).name == Path(tf).name
+                        for tf in self.target_files
+                    )
                 )
+                if not is_target_file:
+                    return (
+                        False,
+                        f"CONSTRAINT VIOLATION: File creation is strictly prohibited for this task by user constraints "
+                        f"('Do not create any additional files'). You must only modify existing target files: {self.target_files}"
+                    )
 
         # 2. Enforce target file exclusivity when creation is prohibited
         if tool_name in ("create_file", "write_file", "edit_file", "apply_patch"):
@@ -111,24 +130,35 @@ class TaskConstraints(BaseModel):
 
         # 3. Enforce deletion constraints
         if tool_name in ("delete_file", "delete_directory", "delete_directory_recursive"):
-            if not self.allow_file_deletion:
-                # If explicit deletions were requested, allow only those
-                if self.explicit_deletions:
-                    is_explicit = any(
-                        canonical_target == ed or Path(canonical_target).name == Path(ed).name
-                        for ed in self.explicit_deletions
-                    )
-                    if not is_explicit:
+            # Check protected files/directories first
+            if self.protected_deletions and canonical_target:
+                for pd in self.protected_deletions:
+                    if canonical_target == pd or Path(canonical_target).name == Path(pd).name or canonical_target.startswith(f"{pd}/"):
                         return (
                             False,
-                            f"CONSTRAINT VIOLATION: Deleting '{canonical_target}' is not permitted. "
-                            f"Only explicit deletions requested: {self.explicit_deletions}"
+                            f"CONSTRAINT VIOLATION: Deleting '{canonical_target}' is strictly prohibited. "
+                            f"Protected paths: {self.protected_deletions}"
                         )
-                else:
+
+            # If explicit deletions were requested, allow those targets and any contents within them
+            if self.explicit_deletions:
+                is_explicit = any(
+                    canonical_target == ed
+                    or Path(canonical_target).name == Path(ed).name
+                    or canonical_target.startswith(f"{ed}/")
+                    for ed in self.explicit_deletions
+                )
+                if not is_explicit and not self.allow_file_deletion:
                     return (
                         False,
-                        f"CONSTRAINT VIOLATION: File or directory deletion is prohibited by task constraints."
+                        f"CONSTRAINT VIOLATION: Deleting '{canonical_target}' is not permitted. "
+                        f"Only explicit deletions requested: {self.explicit_deletions}"
                     )
+            elif not self.allow_file_deletion:
+                return (
+                    False,
+                    "CONSTRAINT VIOLATION: File or directory deletion is prohibited by task constraints."
+                )
 
         # 4. Enforce reference attachment protection (do not recreate attachments as new files)
         if tool_name == "create_file" and self.reference_attachments and canonical_target:
@@ -162,21 +192,45 @@ def extract_task_constraints(
     ]
     allow_creation = not any(re.search(pat, task_lower) for pat in no_create_patterns)
 
-    # 2. Detection of deletion requests and restrictions
+    # 2. Detection of deletion requests, explicit deletion targets, and protected paths
     explicit_deletions: list[str] = []
-    delete_matches = re.findall(r"(?:delete|remove|rm)\s+([a-zA-Z0-9_\-\./\\]+)", task, flags=re.IGNORECASE)
-    for dm in delete_matches:
-        clean_dm = dm.strip(".,;:\"'")
-        if "." in clean_dm or "/" in clean_dm or "\\" in clean_dm:
-            explicit_deletions.append(canonicalize_workspace_path(workspace_root, clean_dm))
-
-    no_delete_patterns = [
-        r"(?:do\s+not|don't|no)\s+(?:delete|remove)\b",
-        r"without\s+deleting\b",
-        r"do\s+not\s+delete\s+any\b",
-    ]
+    protected_deletions: list[str] = []
     allow_deletion = True
-    if any(re.search(pat, task_lower) for pat in no_delete_patterns):
+
+    # Split into sentences or clauses to separate positive deletion targets from negative prohibitions
+    clauses = [c.strip() for c in re.split(r'\.\s+|\n|;\s+', task) if c.strip()]
+    for clause in clauses:
+        clause_lower = clause.lower()
+        if re.search(r"(?:do\s+not|don't|without)\s+(?:delete|remove|deleting|removing)", clause_lower):
+            # This clause specifies items protected from deletion
+            m = re.search(r"(?:do\s+not|don't|without)\s+(?:delete|remove|deleting|removing)\s+(.*)", clause, flags=re.IGNORECASE)
+            if m:
+                tokens = re.findall(r"([a-zA-Z0-9_\-\./\\]+\.[a-zA-Z0-9_]+|[a-zA-Z0-9_\-\./\\]+)", m.group(1))
+                for tok in tokens:
+                    clean = tok.strip(".,;:\"' ")
+                    if clean and clean.lower() not in ("any", "files", "directories", "folders", "and", "or", "the", "file", "directory"):
+                        canon = canonicalize_workspace_path(workspace_root, clean)
+                        if canon and canon not in protected_deletions:
+                            protected_deletions.append(canon)
+            if "delete any" in clause_lower or "without deleting" in clause_lower:
+                allow_deletion = False
+        else:
+            # Positive deletion clause: extract deletion targets
+            m = re.search(r"(?:delete|deleting|remove|removing)\s+(?:the\s+)?(.*)", clause, flags=re.IGNORECASE)
+            if m:
+                tokens = re.findall(r"([a-zA-Z0-9_\-\./\\]+)", m.group(1))
+                for tok in tokens:
+                    clean = tok.strip(".,;:\"' ")
+                    if clean and clean.lower() not in (
+                        "directories", "files", "folders", "and", "or", "the",
+                        "directory", "file", "using", "delete_directory_recursive",
+                        "delete_directory", "delete_file"
+                    ):
+                        canon = canonicalize_workspace_path(workspace_root, clean)
+                        if canon and canon not in explicit_deletions and canon not in protected_deletions:
+                            explicit_deletions.append(canon)
+
+    if not explicit_deletions and any(re.search(pat, task_lower) for pat in [r"(?:do\s+not|don't|no)\s+(?:delete|remove)\b", r"without\s+deleting\b"]):
         allow_deletion = False
 
     # 3. Detection of explicit target files mentioned in the prompt
@@ -224,8 +278,9 @@ def extract_task_constraints(
                     if canon_target not in target_files:
                         target_files.append(canon_target)
 
-    # 5. Determine if modification is required
+    # 5. Determine if modification or creation is required
     modification_keywords = (
+        "create", "build", "generate", "make", "construct",
         "update", "modify", "edit", "change", "refactor", "fix",
         "implement", "add", "write", "overwrite", "patch", "enhance",
         "extend", "improve"
@@ -248,6 +303,7 @@ def extract_task_constraints(
         allow_file_creation=allow_creation,
         allow_file_deletion=allow_deletion,
         explicit_deletions=explicit_deletions,
+        protected_deletions=protected_deletions,
         reference_attachments=reference_attachments,
         expected_final_state=expected_state,
     )

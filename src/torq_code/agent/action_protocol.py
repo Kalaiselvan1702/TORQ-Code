@@ -181,15 +181,14 @@ def parse_action_from_response(
                 if not tool_name:
                     tool_name = action_kind
 
-                args = (
-                    data.get("tool_arguments")
-                    or data.get("arguments")
-                    or data.get("args")
+                args = next(
+                    (data[k] for k in ("tool_arguments", "arguments", "args") if k in data and isinstance(data[k], dict)),
+                    None,
                 )
-                if args is None or not isinstance(args, dict):
+                if args is None:
                     args = {
                         k: v for k, v in data.items()
-                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale"}
+                        if k not in {"action", "tool_name", "tool", "name", "call_id", "rationale", "tool_arguments", "arguments", "args"}
                     }
 
                 return ToolCallAction(

@@ -170,3 +170,42 @@ async def test_sandbox_host_immutability_and_diff(tmp_path: Path, sandbox_mgr: D
     # CRITICAL: Verify host workspace files were NOT touched at all
     assert original_file.read_text(encoding="utf-8") == "original host content\n"
     assert not (tmp_path / "created.txt").exists()
+
+
+@pytest.mark.asyncio
+async def test_sandbox_hardening_properties_e2e(tmp_path: Path, sandbox_mgr: DockerSandboxManager) -> None:
+    """P0-3 E2E: Verifies non-root UID, read-only rootfs, dropped caps, writable /tmp, and zero leaked containers."""
+    if not await sandbox_mgr.is_docker_available():
+        pytest.skip("Docker daemon not reachable")
+
+    probe = (
+        "import os\n"
+        "uid = os.getuid()\n"
+        "try:\n"
+        "    with open('/etc/torq_ro_test', 'w') as f:\n"
+        "        f.write('fail')\n"
+        "    ro_ok = False\n"
+        "except OSError:\n"
+        "    ro_ok = True\n"
+        "with open('/tmp/torq_tmp_test', 'w') as f:\n"
+        "    f.write('ok')\n"
+        "cap_eff = ''\n"
+        "for line in open('/proc/self/status'):\n"
+        "    if line.startswith('CapEff:'):\n"
+        "        cap_eff = line.split(':', 1)[1].strip()\n"
+        "print(f'UID={uid} RO={ro_ok} TMP=True CAP={cap_eff}')\n"
+    )
+    res = await sandbox_mgr.execute_job(
+        SandboxJobRequest(command=["python", "-c", probe], workspace_root=str(tmp_path), timeout_seconds=15)
+    )
+    assert res.status == SandboxStatus.SUCCESS
+    assert "UID=1000" in res.stdout
+    assert "RO=True" in res.stdout
+    assert "TMP=True" in res.stdout
+    assert "CAP=0000000000000000" in res.stdout
+
+    # Verify no orphaned torq-sbx-* containers remain
+    import docker
+    client = docker.from_env(timeout=3)
+    leftover = [c.name for c in client.containers.list(all=True) if c.name.startswith("torq-sbx-")]
+    assert leftover == []

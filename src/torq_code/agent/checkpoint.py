@@ -52,6 +52,7 @@ class RunCheckpoint(BaseModel):
 
     checkpoint_id: str
     run_id: str
+    task_id: Optional[str] = None
     session_id: str
     workspace_root: str
     original_task: str
@@ -59,8 +60,12 @@ class RunCheckpoint(BaseModel):
     phase: RunPhase = RunPhase.PAUSED
     iteration: int = 0
     max_iterations: int = 15
+    requested_provider: Optional[str] = None
+    requested_model: Optional[str] = None
     active_provider: Optional[str] = None
     active_model: Optional[str] = None
+    fallback_used: bool = False
+    fallback_reason: Optional[str] = None
     working_memory: Optional[dict[str, Any]] = None
     checklist: list[dict[str, Any]] = Field(default_factory=list)
     changed_files: list[dict[str, Any]] = Field(default_factory=list)
@@ -88,7 +93,7 @@ class RunCheckpointManager:
         session_id: str,
         checklist_tracker: Optional[ExecutionPlanTracker] = None,
         snapshot_id: Optional[str] = None,
-    ) -> Path:
+    ) -> RunCheckpoint:
         """Persist a complete execution checkpoint atomically to disk."""
         cp_dir = cls.get_checkpoint_dir(workspace_root)
         run_id = state.run_id
@@ -103,6 +108,7 @@ class RunCheckpointManager:
         checkpoint = RunCheckpoint(
             checkpoint_id=f"chk_{run_id}_{state.iteration}",
             run_id=run_id,
+            task_id=getattr(state, "task_id", None),
             session_id=session_id,
             workspace_root=str(Path(workspace_root).resolve()),
             original_task=state.task,
@@ -110,8 +116,12 @@ class RunCheckpointManager:
             phase=RunPhase.PAUSED,
             iteration=state.iteration,
             max_iterations=state.max_iterations,
+            requested_provider=getattr(state, "requested_provider", None),
+            requested_model=getattr(state, "requested_model", None),
             active_provider=state.active_provider,
             active_model=state.active_model,
+            fallback_used=bool(getattr(state, "fallback_used", False)),
+            fallback_reason=getattr(state, "fallback_reason", None),
             working_memory=wm_dump,
             checklist=tasks_dump,
             changed_files=cf_dump,
@@ -181,6 +191,11 @@ class RunCheckpointManager:
                 continue
 
         return None
+
+    @classmethod
+    def load_checkpoint(cls, workspace_root: str, session_id: str = "session-1") -> Optional[RunCheckpoint]:
+        """Convenience alias for get_latest_paused_checkpoint."""
+        return cls.get_latest_paused_checkpoint(workspace_root, session_id)
 
     @classmethod
     def delete_checkpoint(cls, workspace_root: str, run_id: str, session_id: str = "session-1") -> None:

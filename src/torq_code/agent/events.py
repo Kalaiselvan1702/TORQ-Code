@@ -26,12 +26,28 @@ class RunEvent(BaseModel):
     sequence: int = 0
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     event_type: str
+    stage: Optional[str] = None
+    message: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
     payload: dict[str, Any] = Field(default_factory=dict)
+    data: dict[str, Any] = Field(default_factory=dict)
+
+    def model_post_init(self, __context: Any) -> None:
+        """Ensure payload and data dictionaries remain synchronized."""
+        if self.payload and not self.data:
+            self.data = self.payload
+        elif self.data and not self.payload:
+            self.payload = self.data
 
     def to_sse(self) -> str:
-        """Format as standard Server-Sent Event text."""
+        """Format as standard Server-Sent Event text.
+
+        Standard HTML5 EventSource.onmessage listens to default 'message' event.
+        We emit event: message so browser EventSource.onmessage triggers reliably.
+        """
         data_str = json.dumps(self.model_dump(mode="json"))
-        return f"id: {self.sequence}\nevent: {self.event_type}\ndata: {data_str}\n\n"
+        return f"id: {self.sequence}\nevent: message\ndata: {data_str}\n\n"
 
 
 class RunEventBroadcaster:
@@ -62,17 +78,27 @@ class RunEventBroadcaster:
         event_type: str,
         payload: Optional[dict[str, Any]] = None,
         session_id: str = "session-1",
+        stage: Optional[str] = None,
+        message: Optional[str] = None,
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
     ) -> RunEvent:
         """Synchronously enqueue and broadcast an event."""
         seq = self._sequences.get(run_id, 0) + 1
         self._sequences[run_id] = seq
 
+        p = payload or {}
         event = RunEvent(
             run_id=run_id,
             session_id=session_id,
             sequence=seq,
             event_type=event_type,
-            payload=payload or {},
+            stage=stage or p.get("stage") or p.get("phase"),
+            message=message or p.get("message") or p.get("text"),
+            provider=provider or p.get("provider"),
+            model=model or p.get("model"),
+            payload=p,
+            data=p,
         )
 
         if run_id not in self._history:
@@ -98,10 +124,23 @@ class RunEventBroadcaster:
         event_type: str,
         payload: Optional[dict[str, Any]] = None,
         session_id: str = "session-1",
+        stage: Optional[str] = None,
+        message: Optional[str] = None,
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
     ) -> RunEvent:
         """Publish an event to all subscribers of a run."""
         async with self._lock:
-            return self.publish_sync(run_id, event_type, payload, session_id)
+            return self.publish_sync(
+                run_id=run_id,
+                event_type=event_type,
+                payload=payload,
+                session_id=session_id,
+                stage=stage,
+                message=message,
+                provider=provider,
+                model=model,
+            )
 
     async def subscribe(
         self,

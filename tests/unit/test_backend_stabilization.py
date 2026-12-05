@@ -131,7 +131,7 @@ def test_b_canonical_nested_path_resolution(tmp_path: Path):
 def test_c_working_memory_task_lifecycle(tmp_path: Path):
     """Test C: Working memory task lifecycle: Task A memory archived into task_history on new Task B."""
     app = create_ui_app(workspace_root=str(tmp_path))
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     # 1. Run Task A in AGENT mode (mocked)
     with patch("torq_code.agent.controller.AgentController.execute_task") as mock_exec:
@@ -318,7 +318,7 @@ def test_h_subprocess_create_no_window_on_windows():
 def test_i_resume_intent_without_checkpoint(tmp_path: Path):
     """Test I: Submitting 'continue' when no paused checkpoint exists returns graceful response without UnboundLocalError."""
     app = create_ui_app(workspace_root=str(tmp_path))
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-TORQ-Token": app.state.api_token})
 
     resp = client.post("/api/task", json={
         "session_id": "fresh-session-123",

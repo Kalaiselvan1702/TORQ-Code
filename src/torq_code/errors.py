@@ -71,7 +71,7 @@ class ProviderQuotaError(ProviderError):
         super().__init__(
             message,
             provider=provider,
-            is_retryable=retry_after_seconds is not None and retry_after_seconds <= 5.0,
+            is_retryable=retry_after_seconds is not None and retry_after_seconds <= 30.0,
             is_failover_eligible=True,
             safe_detail=f"{provider}: quota/rate limit reached",
         )

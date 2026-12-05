@@ -19,7 +19,7 @@ In Plan Mode, the agent is empowered to:
 ## 3. Strict Limitations & Security Boundary
 * **ZERO Source Code Modifications:** The agent is strictly prohibited from altering, creating, or deleting application code files during Plan Mode.
 * **ZERO Execution of Untrusted Code:** Test execution and compilation tools remain disabled.
-* **Artifact Output Only:** The only permitted persistent output is a structured plan document (written to `plans/<plan-slug>.md` or displayed in the UI plan card).
+* **Application-Managed Plan Persistence:** Plan mode tools remain strictly read-only for workspace files. When Plan Mode finishes, TORQ automatically persists the structured plan artifact into `.torq/plans/<run_id>.md` and `WorkingMemory.approved_plan` for direct handoff to Agent Mode.
 * **Guaranteed Safe Exploration:** Developers can safely use Plan Mode on critical production repositories without risk of accidental regressions or unwanted file changes.
 
 ---
@@ -32,7 +32,7 @@ In Plan Mode, the agent is empowered to:
 | `get_project_structure` | Inspection | **ALLOWED** | Examines architectural organization |
 | `read_file` | Inspection | **ALLOWED** | Reads source code, docstrings, and tests |
 | `search_in_files` | Inspection | **ALLOWED** | Discovers references, callers, and call sites |
-| `create_file` | Mutation | **RESTRICTED** | Permitted ONLY for `plans/*.md` artifact creation; blocked for workspace source code |
+| `create_file` | Mutation | **BLOCKED (App Persists `.torq/plans/*.md`)** | Unregistered / Denied with `ToolPermissionError`; controller persists final plan to `.torq/plans/<run_id>.md` |
 | `write_file` | Mutation | **BLOCKED** | Unregistered / Denied with `ToolPermissionError` |
 | `apply_patch` | Mutation | **BLOCKED** | Unregistered / Denied with `ToolPermissionError` |
 | `run_pytest` | Testing | **BLOCKED** | Unregistered / Denied with `ToolPermissionError` |
